@@ -400,10 +400,26 @@ pub fn autorelease(object: Id) -> Id {
 }
 
 fn no_pool() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static SAID: AtomicBool = AtomicBool::new(false);
-    if !SAID.swap(true, Ordering::Relaxed) {
-        eprintln!("rosemary: objc: autorelease with no pool in place; leaking");
+    // DIAGNOSTIC: count per thread and report at 1, 2, 4, 8...
+    std::thread_local! {
+        static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    let count = COUNT
+        .try_with(|count| {
+            count.set(count.get() + 1);
+            count.get()
+        })
+        .unwrap_or(1);
+    if count.is_power_of_two() {
+        let thread = std::thread::current();
+        eprintln!(
+            "rosemary: objc: autorelease with no pool in place; leaking (thread {:?} {:?}, count {count})",
+            thread.name(),
+            thread.id()
+        );
+        if count == 1 {
+            eprintln!("{}", std::backtrace::Backtrace::force_capture());
+        }
     }
 }
 
