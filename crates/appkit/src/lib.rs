@@ -18,6 +18,7 @@ pub mod appearance;
 pub mod application;
 mod aqua;
 mod array_controller;
+mod autorelease;
 pub mod backing;
 mod bezier;
 mod bindings;

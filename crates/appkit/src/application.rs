@@ -605,6 +605,7 @@ pub(crate) unsafe fn turn(receiver: Id, mode: &str) {
             objc::arc::pool_pop(self.0);
         }
     }
+    let _turn = crate::autorelease::TurnGuard::enter();
     let _pool = Pool(objc::arc::pool_push());
     unsafe { turn_in_pool(receiver, mode) };
 }
@@ -637,6 +638,7 @@ unsafe fn turn_in_pool(receiver: Id, mode: &str) {
 ///
 /// Called on the main thread, from a place a run loop callback may reenter.
 unsafe fn service_run_loop(mode: &str, seconds: f64) {
+    crate::autorelease::ensure_mode(mode);
     // Returning after a source lets an event posted from another thread be sent
     // now rather than when the slice ends - see `POSTED_SOURCE`.
     let result = corefoundation::runloop::main().run_in_mode(mode, seconds, true);
@@ -1597,6 +1599,7 @@ pub(crate) unsafe extern "C" fn layout_direction(_receiver: Id, _sel: Sel) -> is
 }
 
 pub(crate) fn install() {
+    crate::autorelease::install();
     let class = objc::class::lookup(c"NSApplication").expect("declared before its methods");
     class_methods!(class, {
         "sharedApplication" => shared_application, c"@16@0:8";
@@ -2206,6 +2209,92 @@ mod tests {
         assert_eq!(objc::arc::retain_count(object), 1);
         objc::arc::pool_pop(outer);
         loop_.remove_source(&source, corefoundation::runloop::DEFAULT_MODE);
+        objc::arc::release(object);
+    }
+
+    #[test]
+    fn main_run_loop_callbacks_share_a_pool_that_drains_at_exit() {
+        if !sdl3::isolated::run_here() {
+            return;
+        }
+        crate::bootstrap();
+        static OBJECT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        static FIRED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        static TIMER_FIRED: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+        static SAW_FIRST_CALLBACK_OBJECT: std::sync::atomic::AtomicBool =
+            std::sync::atomic::AtomicBool::new(false);
+
+        unsafe extern "C" fn nested(_info: *mut std::ffi::c_void) {
+            let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
+            objc::arc::autorelease(objc::arc::retain(object));
+        }
+
+        unsafe extern "C" fn perform(_info: *mut std::ffi::c_void) {
+            if FIRED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
+            objc::arc::autorelease(objc::arc::retain(object));
+            let inner = corefoundation::runloop::new_source(Some(nested), 0);
+            let loop_ = corefoundation::runloop::main();
+            loop_.add_source(&inner, corefoundation::runloop::DEFAULT_MODE);
+            inner.signal();
+            loop_.run_in_mode(corefoundation::runloop::DEFAULT_MODE, 0.002, true);
+            loop_.remove_source(&inner, corefoundation::runloop::DEFAULT_MODE);
+        }
+
+        unsafe extern "C" fn timer(
+            _timer: corefoundation::base::CFTypeRef,
+            _info: *mut std::ffi::c_void,
+        ) {
+            if TIMER_FIRED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
+            objc::arc::autorelease(objc::arc::retain(object));
+        }
+
+        unsafe extern "C" fn later_callback(_info: *mut std::ffi::c_void) {
+            let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
+            if objc::arc::retain_count(object) == 2 {
+                SAW_FIRST_CALLBACK_OBJECT.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+
+        let object =
+            objc::object::create_instance(objc::class::lookup(c"NSObject").expect("NSObject"), 0);
+        OBJECT.store(object as usize, std::sync::atomic::Ordering::SeqCst);
+        FIRED.store(false, std::sync::atomic::Ordering::SeqCst);
+        SAW_FIRST_CALLBACK_OBJECT.store(false, std::sync::atomic::Ordering::SeqCst);
+
+        let source = corefoundation::runloop::new_source(Some(perform), 0);
+        let later = corefoundation::runloop::new_source(Some(later_callback), 0);
+        let loop_ = corefoundation::runloop::main();
+        loop_.add_source(&source, corefoundation::runloop::DEFAULT_MODE);
+        loop_.add_source(&later, corefoundation::runloop::DEFAULT_MODE);
+        source.signal();
+        later.signal();
+        // SAFETY: on the main thread; no NSApplication turn pool surrounds this
+        // direct AppKit run-loop service.
+        unsafe { service_run_loop(corefoundation::runloop::DEFAULT_MODE, 0.002) };
+
+        assert!(FIRED.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(SAW_FIRST_CALLBACK_OBJECT.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(objc::arc::retain_count(object), 1);
+        loop_.remove_source(&source, corefoundation::runloop::DEFAULT_MODE);
+        loop_.remove_source(&later, corefoundation::runloop::DEFAULT_MODE);
+
+        TIMER_FIRED.store(false, std::sync::atomic::Ordering::SeqCst);
+        let timer =
+            corefoundation::runloop::new_timer(std::time::Duration::ZERO, None, Some(timer), 0);
+        loop_.add_timer(&timer, corefoundation::runloop::DEFAULT_MODE);
+        // A timer is not a handled source, so this run reaches its deadline
+        // and drains the pool on EXIT.
+        unsafe { service_run_loop(corefoundation::runloop::DEFAULT_MODE, 0.002) };
+        assert!(TIMER_FIRED.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(objc::arc::retain_count(object), 1);
+        loop_.remove_timer(&timer, corefoundation::runloop::DEFAULT_MODE);
         objc::arc::release(object);
     }
 }
