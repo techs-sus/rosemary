@@ -188,6 +188,7 @@ unsafe extern "C" fn device_description(receiver: Id, _sel: Sel) -> Id {
         true => scale,
         false => 1.0,
     };
+    let pool = objc::arc::pool_push();
     // Every value is autoreleased, so this function owns none of them and the
     // dictionary's retain is the only one that matters. Mixing an owned value
     // in with autoreleased ones is how a leak or a double release gets written.
@@ -250,6 +251,7 @@ unsafe extern "C" fn device_description(receiver: Id, _sel: Sel) -> Id {
         // SAFETY: a string this function made.
         unsafe { corefoundation::api::CFRelease(*key) };
     }
+    objc::arc::pool_pop(pool);
     // SAFETY: a fresh dictionary.
     unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
 }
