@@ -638,28 +638,30 @@ fn start_worker(state: &Arc<Queue>) {
         pending.workers += 1;
     }
     let state = Arc::clone(state);
-    std::thread::spawn(move || {
-        // A worker runs guest operations, which read `errno`, thread-locals and
-        // their allocator's thread identity off the thread pointer - and a new
-        // thread's is its parent's until it enters. The dispatch pool does the same.
-        let _darwin = darwin::tls::DarwinThread::enter();
-        loop {
-            let operation = {
-                let mut pending = state.pending.lock().unwrap_or_else(|e| e.into_inner());
-                loop {
-                    if let Some(operation) = pending.next() {
-                        break operation;
+    let _ = std::thread::Builder::new()
+        .name("NSOperationQueue".into())
+        .spawn(move || {
+            // A worker runs guest operations, which read `errno`, thread-locals and
+            // their allocator's thread identity off the thread pointer - and a new
+            // thread's is its parent's until it enters. The dispatch pool does the same.
+            let _darwin = darwin::tls::DarwinThread::enter();
+            loop {
+                let operation = {
+                    let mut pending = state.pending.lock().unwrap_or_else(|e| e.into_inner());
+                    loop {
+                        if let Some(operation) = pending.next() {
+                            break operation;
+                        }
+                        if pending.shutdown {
+                            pending.workers -= 1;
+                            return;
+                        }
+                        pending = state.work.wait(pending).unwrap_or_else(|e| e.into_inner());
                     }
-                    if pending.shutdown {
-                        pending.workers -= 1;
-                        return;
-                    }
-                    pending = state.work.wait(pending).unwrap_or_else(|e| e.into_inner());
-                }
-            };
-            run_one(&state, operation);
-        }
-    });
+                };
+                run_one(&state, operation);
+            }
+        });
 }
 
 /// Queue an operation, retained until it has run.
