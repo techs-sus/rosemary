@@ -764,13 +764,16 @@ unsafe extern "C" fn next_event(
     mode: Id,
     dequeue: u8,
 ) -> Id {
+    let pool = objc::arc::pool_push();
     register_common_modes();
     // Back for more, so done with the last event it was handed.
     crate::screen::resume_relative_pointer();
     crate::event::pump(receiver);
     let event = queued_event(mask, dequeue != 0);
     if !event.is_null() {
-        return event;
+        let event = objc::arc::retain(event);
+        objc::arc::pool_pop(pool);
+        return objc::arc::autorelease(event);
     }
     // Apple runs the run loop in `mode` until an event arrives or the deadline
     // passes, and a toolkit waiting in here - Qt in a modal session does - relies
@@ -784,21 +787,30 @@ unsafe extern "C" fn next_event(
     let seconds = wait_interval(until).min(0.002);
     // SAFETY: the main thread's event call, where Apple runs the loop too.
     unsafe { service_run_loop(&mode, seconds) };
-    queued_event(mask, dequeue != 0)
+    let event = queued_event(mask, dequeue != 0);
+    let event = objc::arc::retain(event);
+    objc::arc::pool_pop(pool);
+    objc::arc::autorelease(event)
 }
 
 /// The next event `mask` takes, or null after a short wait, for a loop of
 /// AppKit's own that tracks the pointer.
 pub(crate) fn tracking_event(mask: u64) -> Id {
+    let pool = objc::arc::pool_push();
     register_common_modes();
     crate::event::pump(shared());
     let event = queued_event(mask, true);
     if !event.is_null() {
-        return event;
+        let event = objc::arc::retain(event);
+        objc::arc::pool_pop(pool);
+        return objc::arc::autorelease(event);
     }
     // SAFETY: on the main thread, called from a guest's event handler.
     unsafe { service_run_loop(EVENT_TRACKING_MODE, 0.002) };
-    queued_event(mask, true)
+    let event = queued_event(mask, true);
+    let event = objc::arc::retain(event);
+    objc::arc::pool_pop(pool);
+    objc::arc::autorelease(event)
 }
 
 /// `NSEventTrackingRunLoopMode`, the mode AppKit tracks the pointer in.
