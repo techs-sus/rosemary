@@ -270,6 +270,7 @@ unsafe extern "C" fn urls(receiver: Id, sel: Sel) -> Id {
     // SAFETY: a selector the runtime owns.
     let names = unsafe { std::ffi::CStr::from_ptr(sel) }.to_bytes() == b"filenames";
     let chosen = with(receiver, |panel| panel.chosen.clone());
+    let pool = objc::arc::pool_push();
     let items: Vec<Id> = chosen
         .iter()
         .map(|path| match names {
@@ -283,6 +284,7 @@ unsafe extern "C" fn urls(receiver: Id, sel: Sel) -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
+    objc::arc::pool_pop(pool);
     // SAFETY: a fresh array this call made.
     unsafe { corefoundation::api::CFAutorelease(array) as Id }
 }
