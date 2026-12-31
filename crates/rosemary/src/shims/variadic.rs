@@ -152,14 +152,21 @@ unsafe extern "C" fn init_with_format_arguments(
     let Some(original) = original(init) else {
         objc::fail!("-initWithFormat:arguments: was sent before -initWithFormat: was recorded");
     };
-    let rendered =
-        super::nslog::native::render_escaped("initWithFormat:arguments:", format, arguments)
-            .unwrap_or(format);
+    let rendered = super::nslog::native::render_escaped("initWithFormat:arguments:", format, arguments);
+    let fmt = rendered.unwrap_or(format);
     // SAFETY: the `IMP` `-initWithFormat:` had, which is `id (id, SEL, NSString *)`.
-    unsafe {
+    let result = unsafe {
         let f: unsafe extern "C" fn(u64, Sel, u64) -> u64 = core::mem::transmute(original);
-        f(receiver, init, rendered)
+        f(receiver, init, fmt)
+    };
+    if let Some(rendered) = rendered {
+        unsafe {
+            let release = super::nslog::dlsym("CFRelease").expect("CFRelease");
+            let f: unsafe extern "C" fn(*const core::ffi::c_void) = core::mem::transmute(release);
+            f(rendered as *const core::ffi::c_void);
+        }
     }
+    result
 }
 
 // FIXME (ACCURACY): the locale is not consulted, as `CFStringCreateWithFormat`
@@ -237,7 +244,17 @@ unsafe extern "C" fn service(receiver: u64, sel: Sel, format: u64, tail: u64) ->
         f(receiver, sel, fmt)
     };
     match super::nslog::native::render_escaped("stringWithFormat:", format, tail) {
-        Some(rendered) => call(rendered),
+        Some(rendered) => {
+            let result = call(rendered);
+            if let Some(release) = super::nslog::dlsym("CFRelease") {
+                unsafe {
+                    let f: unsafe extern "C" fn(*const core::ffi::c_void) =
+                        core::mem::transmute(release);
+                    f(rendered as *const core::ffi::c_void);
+                }
+            }
+            result
+        }
         // An unreadable format is the caller's error to have, and passing it
         // through is what the emulated path does with one too.
         None => call(format),

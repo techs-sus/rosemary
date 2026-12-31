@@ -651,12 +651,27 @@ impl RunLoop {
                 self.0.lock().unwrap_or_else(|e| e.into_inner()).pop();
             }
         }
+        /// One autorelease pool drained on exit from the run loop or before
+        /// sleeping, matching CFRunLoop's per-iteration pool ownership.
+        struct Pool(*mut std::ffi::c_void);
+        impl Pool {
+            fn push() -> Self {
+                Self(objc::arc::pool_push())
+            }
+        }
+        impl Drop for Pool {
+            fn drop(&mut self) {
+                objc::arc::pool_pop(self.0);
+            }
+        }
+
         self.running
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(mode.to_string());
         let _running = Running(&self.running);
         self.stopped.store(false, Ordering::Release);
+        let mut pool = Pool::push();
         self.observe(mode, activity::ENTRY);
         let deadline = match seconds.is_finite() && seconds >= 0.0 {
             true => Instant::now().checked_add(Duration::from_secs_f64(seconds.min(1e9))),
@@ -667,10 +682,12 @@ impl RunLoop {
         loop {
             if self.stopped.swap(false, Ordering::AcqRel) {
                 self.observe(mode, activity::EXIT);
+                drop(pool);
                 return result::STOPPED;
             }
             if !services_main_queue && self.is_empty(mode) && !self.has_observer(mode) {
                 self.observe(mode, activity::EXIT);
+                drop(pool);
                 return result::FINISHED;
             }
 
@@ -696,12 +713,14 @@ impl RunLoop {
             }
             if handled && return_after_source {
                 self.observe(mode, activity::EXIT);
+                drop(pool);
                 return result::HANDLED_SOURCE;
             }
             if let Some(deadline) = deadline
                 && Instant::now() >= deadline
             {
                 self.observe(mode, activity::EXIT);
+                drop(pool);
                 return result::TIMED_OUT;
             }
 
@@ -719,9 +738,11 @@ impl RunLoop {
             // observer that signals a source from here is why the sleep may end up
             // being no sleep at all.
             self.observe(mode, activity::BEFORE_WAITING);
+            drop(pool);
             self.waiting.store(true, Ordering::Release);
             self.wait_until(wait_until);
             self.waiting.store(false, Ordering::Release);
+            pool = Pool::push();
             self.observe(mode, activity::AFTER_WAITING);
         }
     }

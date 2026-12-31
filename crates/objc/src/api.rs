@@ -1335,6 +1335,7 @@ mod handoff {
             };
             let target = (slot as *const usize).read_unaligned();
             target == super::objc_retainAutoreleasedReturnValue as *const () as usize
+                || target == super::objc_claimAutoreleasedReturnValue as *const () as usize
                 || target == super::objc_unsafeClaimAutoreleasedReturnValue as *const () as usize
         }
         #[cfg(target_arch = "aarch64")]

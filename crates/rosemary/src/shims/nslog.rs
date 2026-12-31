@@ -14,7 +14,7 @@ use microlift::arch::x86_64::context::RegisterContext;
 /// Found addresses are kept: a guest logging every frame formats objects
 /// every frame, and each lookup walks export tries. A miss is asked again,
 /// since the framework may load later.
-fn dlsym(name: &str) -> Option<*mut c_void> {
+pub(super) fn dlsym(name: &str) -> Option<*mut c_void> {
     static FOUND: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
     let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
     let addr = match found.iter().find(|(n, _)| n == name) {
@@ -92,7 +92,18 @@ pub fn run_alert_panel(
     // With the host Objective-C runtime in use, its AppKit understands the
     // guest's NSString button objects and can provide the full three-button UI.
     let host = dlsym(symbol);
-    let (Some(host), Some(message)) = (host, escaped_string(&out)) else {
+    let Some(message) = escaped_string(&out) else {
+        ctx.rax = NS_ALERT_ALTERNATE_RETURN;
+        return Ok(());
+    };
+    let Some(host) = host else {
+        if let Some(release) = dlsym("CFRelease") {
+            unsafe {
+                let f: unsafe extern "C" fn(*const core::ffi::c_void) =
+                    core::mem::transmute(release);
+                f(message as *const core::ffi::c_void);
+            }
+        }
         // Nothing to show it with, so nobody answered: the guest's caller sees
         // the alternate button rather than the default, because a panel this
         // runtime never displayed cannot be reported as one the user agreed to.
@@ -110,6 +121,13 @@ pub fn run_alert_panel(
             core::mem::transmute(host as usize);
         f(ctx.rdi, message, ctx.rdx, ctx.rcx, ctx.r8)
     };
+    if let Some(release) = dlsym("CFRelease") {
+        unsafe {
+            let f: unsafe extern "C" fn(*const core::ffi::c_void) =
+                core::mem::transmute(release);
+            f(message as *const core::ffi::c_void);
+        }
+    }
     // Which button the panel came back with is part of the diagnostic.
     eprintln!("rosemary: guest alert: answered {n}");
     // `NSInteger` is sixty-four bits wide, so the whole of `rax` carries it
@@ -180,10 +198,9 @@ pub fn escaped_string(bytes: &[u8]) -> Option<u64> {
         }
     }
     let create = dlsym("CFStringCreateWithBytes")?;
-    let autorelease = dlsym("CFAutorelease")?;
-    // SAFETY: both are CoreFoundation's own, called with their declared
-    // signatures. A null allocator means the default one; the byte slice
-    // outlives the call, and `CFStringCreateWithBytes` copies it.
+    // SAFETY: CoreFoundation's own, called with its declared signature.
+    // A null allocator means the default one; the byte slice outlives the
+    // call, and `CFStringCreateWithBytes` copies it.
     unsafe {
         let f: unsafe extern "C" fn(*const c_void, *const u8, isize, u32, u8) -> *const c_void =
             core::mem::transmute(create);
@@ -197,9 +214,7 @@ pub fn escaped_string(bytes: &[u8]) -> Option<u64> {
         if s.is_null() {
             return None;
         }
-        let auto: unsafe extern "C" fn(*const c_void) -> *const c_void =
-            core::mem::transmute(autorelease);
-        Some(auto(s) as usize as u64)
+        Some(s as usize as u64)
     }
 }
 
