@@ -224,6 +224,7 @@ fn date(interval: f64) -> Result<CFTypeRef, String> {
         return Err("the document holds a date, and no date class is registered".into());
     };
     let sel = objc::sel::get("dateWithTimeIntervalSinceReferenceDate:");
+    let pool = objc::arc::pool_push();
     // SAFETY: `+dateWithTimeIntervalSinceReferenceDate:` is
     // `id (Class, SEL, NSTimeInterval)`, installed by Foundation.
     let object = unsafe {
@@ -232,7 +233,9 @@ fn date(interval: f64) -> Result<CFTypeRef, String> {
         f(objc::class::ptr(class) as Id, sel, interval)
     };
     // The constructor autoreleases; the caller of this module owns a reference.
-    Ok(objc::arc::retain(object) as CFTypeRef)
+    let object = objc::arc::retain(object) as CFTypeRef;
+    objc::arc::pool_pop(pool);
+    Ok(object)
 }
 
 /// A retained `CFError`, or null when no error class is registered.
