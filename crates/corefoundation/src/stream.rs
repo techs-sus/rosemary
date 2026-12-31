@@ -212,6 +212,7 @@ fn copy_error(state: &State) -> CFTypeRef {
     };
     let domain = crate::string::from_bytes(b"NSPOSIXErrorDomain", false);
     let sel = objc::sel::get("errorWithDomain:code:userInfo:");
+    let pool = objc::arc::pool_push();
     // SAFETY: `+errorWithDomain:code:userInfo:` is `id (Class, SEL, id,
     // NSInteger, id)`, installed by Foundation.
     let object = unsafe {
@@ -226,6 +227,7 @@ fn copy_error(state: &State) -> CFTypeRef {
         )
     };
     let object = objc::arc::retain(object) as CFTypeRef;
+    objc::arc::pool_pop(pool);
     objc::arc::release(domain as Id);
     object
 }
