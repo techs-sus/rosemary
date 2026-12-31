@@ -84,10 +84,15 @@ impl Channel {
         let spawned = std::thread::Builder::new()
             .name(self.name.into())
             .spawn(move || {
+                let _darwin = crate::tls::DarwinThread::enter();
                 let mut buffer = vec![0u8; MAX_MESSAGE];
                 loop {
                     match socket.recv(&mut buffer) {
-                        Ok(n) => deliver(buffer[..n].to_vec()),
+                        Ok(n) => {
+                            let pool = objc::arc::pool_push();
+                            deliver(buffer[..n].to_vec());
+                            objc::arc::pool_pop(pool);
+                        }
                         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                         Err(_) => return,
                     }
