@@ -57,7 +57,13 @@ impl Item {
     /// As [`Work::run`].
     unsafe fn run(self) {
         let done = self.done;
+
+        // A worker thread has no pool of its own, and Apple drains one around each
+        // work item; without it whatever the work autoreleases leaks.
+        let pool = objc::arc::pool_push();
         unsafe { self.work.run() };
+        objc::arc::pool_pop(pool);
+
         if let Some(done) = done {
             done.signal();
         }
@@ -473,12 +479,8 @@ fn run_one(handle: u64) {
 /// Run one item taken off `handle`, with no queue lock held: the work is guest
 /// code and may submit to this queue or block on another.
 fn run_item(handle: u64, item: Item) {
-    // A worker thread has no pool of its own, and Apple drains one around each
-    // work item; without it whatever the work autoreleases leaks.
-    let pool = objc::arc::pool_push();
     // SAFETY: guest work whose pointers are thunks.
     run_tracked(handle, || unsafe { item.run() });
-    objc::arc::pool_pop(pool);
 }
 
 /// Put `item` on `handle`.
