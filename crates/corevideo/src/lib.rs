@@ -401,11 +401,15 @@ unsafe extern "C" fn fire(_timer: *const c_void, info: *mut c_void) {
         (callback, guard.context, now, output)
     };
     // Called with the lock released: the guest's callback may stop the link, and
-    // `CVDisplayLinkStop` takes the same lock.
+    // `CVDisplayLinkStop` takes the same lock. Apple runs CVDisplayLink callbacks
+    // on a dedicated high-priority thread with no AppKit run-loop pool; a
+    // long-lived callback must drain its own pool per invocation.
     let mut flags_out = 0u64;
+    let pool = objc::arc::pool_push();
     // SAFETY: `callback` is the thunk the guest's function was registered
     // through, and the two timestamps outlive the call.
     unsafe { callback(info, &now, &output, 0, &mut flags_out, context) };
+    objc::arc::pool_pop(pool);
 }
 
 exports::exports! {
