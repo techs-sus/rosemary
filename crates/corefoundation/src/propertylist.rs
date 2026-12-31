@@ -253,6 +253,7 @@ fn error_object(description: &str) -> CFTypeRef {
         false,
     );
     let sel = objc::sel::get("errorWithDomain:code:userInfo:");
+    let pool = objc::arc::pool_push();
     // SAFETY: `+errorWithDomain:code:userInfo:` is `id (Class, SEL, id,
     // NSInteger, id)`, installed by Foundation.
     let object = unsafe {
@@ -267,6 +268,7 @@ fn error_object(description: &str) -> CFTypeRef {
         )
     };
     let object = objc::arc::retain(object) as CFTypeRef;
+    objc::arc::pool_pop(pool);
     release_each(&[domain, key, message, info]);
     object
 }
