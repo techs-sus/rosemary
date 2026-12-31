@@ -1179,11 +1179,13 @@ mod calendar_api {
         if locale.is_null() {
             return;
         }
+        let pool = objc::arc::pool_push();
         // SAFETY: `-countryCode` is `id (id, SEL)` on any locale.
         let country = unsafe {
             let f: unsafe extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc::msg::entry());
             crate::string::bytes(f(locale, objc::sel::get("countryCode")))
         };
+        objc::arc::pool_pop(pool);
         if let Ok(country) = std::str::from_utf8(&country)
             && !country.is_empty()
         {
