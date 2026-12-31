@@ -334,10 +334,13 @@ pub unsafe extern "C" fn CFCopyDescription(object: CFTypeRef) -> CFTypeRef {
         let units: Vec<u16> = text.encode_utf16().collect();
         return crate::string::from_utf16(&units);
     }
+    let pool = objc::arc::pool_push();
     // SAFETY: a live object; `-description` is `id (*)(id, SEL)`.
     let description =
         unsafe { crate::send::send0_usize(object as Id, objc::sel::get("description")) } as Id;
-    objc::arc::retain(description) as CFTypeRef
+    let description = objc::arc::retain(description) as CFTypeRef;
+    objc::arc::pool_pop(pool);
+    description
 }
 
 /// `CFEqual`, which is `-isEqual:` and nothing more.
