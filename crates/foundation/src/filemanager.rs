@@ -651,6 +651,7 @@ unsafe extern "C" fn attributes_of_item(_receiver: Id, _sel: Sel, path: Id, erro
         true => "NSFileTypeDirectory",
         false => "NSFileTypeRegular",
     };
+    let pool = objc::arc::pool_push();
     // The bool is whether this function owns the value: a date is autoreleased,
     // so releasing it here would be releasing what this function never held.
     let mut values: Vec<(&str, CFTypeRef, bool)> = vec![
@@ -731,6 +732,7 @@ unsafe extern "C" fn attributes_of_item(_receiver: Id, _sel: Sel, path: Id, erro
             unsafe { corefoundation::api::CFRelease(*value) };
         }
     }
+    objc::arc::pool_pop(pool);
     // SAFETY: a fresh dictionary.
     unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
 }
