@@ -343,10 +343,13 @@ fn description_bytes(obj: u64) -> Option<Vec<u8>> {
     if !responds_to(obj, "description") {
         return None;
     }
+    let pool = objc::arc::pool_push();
     // SAFETY: the prototype `- (NSString *)description` has, against an object
     // that was just shown to respond to it.
     let text = unsafe { send0::<Id>(obj as usize as Id, sel("description")) };
-    cf_string_bytes(text as usize as u64)
+    let bytes = cf_string_bytes(text as usize as u64);
+    objc::arc::pool_pop(pool);
+    bytes
 }
 
 /// Whether `obj` is an instance of `class_name` or one of its subclasses.
