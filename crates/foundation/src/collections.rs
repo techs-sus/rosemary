@@ -1943,14 +1943,26 @@ unsafe extern "C" fn is_equal_to_dictionary(receiver: Id, _sel: Sel, other: Id) 
 
 /// `-keyEnumerator`: a snapshot, so the dictionary may change under it.
 unsafe extern "C" fn key_enumerator(receiver: Id, sel: Sel) -> Id {
+    let pool = objc::arc::pool_push();
     // SAFETY: a dictionary.
-    unsafe { new_array_enumerator(all_keys(receiver, sel), false) }
+    let keys = unsafe { all_keys(receiver, sel) };
+    // SAFETY: the array enumerates the snapshot it was given.
+    let enumerator = unsafe { new_array_enumerator(keys, false) };
+    let enumerator = objc::arc::retain(enumerator);
+    objc::arc::pool_pop(pool);
+    objc::arc::autorelease(enumerator)
 }
 
 /// `-objectEnumerator` of a dictionary: the values.
 unsafe extern "C" fn dictionary_object_enumerator(receiver: Id, sel: Sel) -> Id {
+    let pool = objc::arc::pool_push();
     // SAFETY: a dictionary.
-    unsafe { new_array_enumerator(all_values(receiver, sel), false) }
+    let values = unsafe { all_values(receiver, sel) };
+    // SAFETY: the array enumerates the snapshot it was given.
+    let enumerator = unsafe { new_array_enumerator(values, false) };
+    let enumerator = objc::arc::retain(enumerator);
+    objc::arc::pool_pop(pool);
+    objc::arc::autorelease(enumerator)
 }
 
 /// `-allKeys`, which is an `NSArray` of the keys in insertion order.
@@ -3019,8 +3031,14 @@ unsafe extern "C" fn set_all_objects(receiver: Id, _sel: Sel) -> Id {
 }
 
 unsafe extern "C" fn set_object_enumerator(receiver: Id, _sel: Sel) -> Id {
-    // SAFETY: a set; the array enumerates the snapshot it was given.
-    unsafe { new_array_enumerator(set_members_array(receiver), false) }
+    let pool = objc::arc::pool_push();
+    // SAFETY: a set.
+    let members = unsafe { set_members_array(receiver) };
+    // SAFETY: the array enumerates the snapshot it was given.
+    let enumerator = unsafe { new_array_enumerator(members, false) };
+    let enumerator = objc::arc::retain(enumerator);
+    objc::arc::pool_pop(pool);
+    objc::arc::autorelease(enumerator)
 }
 
 /// `-member:`: the member equal to `object`, or nil.
