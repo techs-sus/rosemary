@@ -1248,17 +1248,22 @@ unsafe fn rewrite(target: CFTypeRef, map: impl Fn(&str) -> String) {
 ///
 /// `locale` is a live `CFLocale`.
 unsafe fn locale_language(locale: Id) -> Option<Vec<u8>> {
+    let pool = objc::arc::pool_push();
     // SAFETY: a live object, and a method that takes nothing and answers one.
     let identifier =
         unsafe { crate::send::send0_usize(locale, objc::sel::get("localeIdentifier")) };
     // SAFETY: a string or nil.
-    let mut identifier = unsafe { string::as_string(identifier as CFTypeRef) }?.utf8();
-    let end = identifier
-        .iter()
-        .position(|b| !b.is_ascii_alphabetic())
-        .unwrap_or(identifier.len());
-    identifier.truncate(end);
-    Some(identifier)
+    let language = unsafe { string::as_string(identifier as CFTypeRef) }.map(|s| {
+        let mut identifier = s.utf8();
+        let end = identifier
+            .iter()
+            .position(|b| !b.is_ascii_alphabetic())
+            .unwrap_or(identifier.len());
+        identifier.truncate(end);
+        identifier
+    });
+    objc::arc::pool_pop(pool);
+    language
 }
 
 fn nfd(text: &str) -> String {
