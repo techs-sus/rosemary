@@ -685,6 +685,7 @@ unsafe extern "C" fn resource_values_for_keys(
         return std::ptr::null_mut();
     };
 
+    let pool = objc::arc::pool_push();
     let mut pairs: Vec<(
         corefoundation::base::CFTypeRef,
         corefoundation::base::CFTypeRef,
@@ -709,6 +710,7 @@ unsafe extern "C" fn resource_values_for_keys(
         // The keys are the caller's and are not released here.
         unsafe { corefoundation::api::CFRelease(*value) };
     }
+    objc::arc::pool_pop(pool);
     // SAFETY: a fresh dictionary.
     unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
 }
