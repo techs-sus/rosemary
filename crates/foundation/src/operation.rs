@@ -570,12 +570,12 @@ fn run_one(state: &Arc<Queue>, operation: usize) {
     let pool = objc::arc::pool_push();
     // SAFETY: a retained operation; `-start` is `void (id, SEL)`.
     unsafe { send_void(operation as Id, "start") };
-    objc::arc::pool_pop(pool);
     objc::arc::release(operation as Id);
-    CURRENT.with(|c| c.set(previous));
     // The reference `enqueue` took: a queue must outlive the operations it was
     // given, and nothing else here holds the object.
     objc::arc::release(object as Id);
+    objc::arc::pool_pop(pool);
+    CURRENT.with(|c| c.set(previous));
 
     let mut pending = state.pending.lock().unwrap_or_else(|e| e.into_inner());
     pending.running -= 1;
