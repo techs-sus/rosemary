@@ -213,10 +213,13 @@ unsafe fn host_and_path(url: Id) -> (String, String) {
     if url.is_null() {
         return (String::new(), "/".to_string());
     }
+    let pool = objc::arc::pool_push();
     // SAFETY: `-absoluteString` is `id (id, SEL)`.
     let string = unsafe { objc::msg_send!(url, objc::sel::get("absoluteString"); Id) };
     // SAFETY: an `NSString`, or nil.
-    split_url(&unsafe { text(string) })
+    let host_path = split_url(&unsafe { text(string) });
+    objc::arc::pool_pop(pool);
+    host_path
 }
 
 fn split_url(absolute: &str) -> (String, String) {
@@ -383,7 +386,7 @@ unsafe extern "C" fn cookies_with_response_header_fields(
 ) -> Id {
     // SAFETY: null or an `NSURL`.
     let (host, _) = unsafe { host_and_path(url) };
-    let mut made: Vec<CFTypeRef> = Vec::new();
+    let mut parsed: Vec<Cookie> = Vec::new();
     for key in ["Set-Cookie", "set-cookie"] {
         let name = crate::string::from_str(key);
         // SAFETY: `fields` is null or a dictionary.
@@ -397,24 +400,30 @@ unsafe extern "C" fn cookies_with_response_header_fields(
         }
         // SAFETY: an `NSString`.
         let header = unsafe { text(value as Id) };
-        let parsed = parse_set_cookie(&header, &host);
+        let cookie = parse_set_cookie(&header, &host);
         trace(format_args!(
             "+cookiesWithResponseHeaderFields: {host}: {} -> {}",
             attributes(&header),
-            match &parsed {
+            match &cookie {
                 Some(cookie) => format!("{}@{} {}", cookie.name, cookie.domain, life(cookie)),
                 None => "nothing".to_string(),
             }
         ));
-        if let Some(cookie) = parsed {
-            made.push(make_cookie(cookie) as CFTypeRef);
+        if let Some(cookie) = cookie {
+            parsed.push(cookie);
         }
     }
+    let pool = objc::arc::pool_push();
+    let made: Vec<CFTypeRef> = parsed
+        .into_iter()
+        .map(|c| make_cookie(c) as CFTypeRef)
+        .collect();
     let array = corefoundation::collections::new_array(
         &made,
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
+    objc::arc::pool_pop(pool);
     // SAFETY: a fresh array this call owns.
     unsafe { corefoundation::api::CFAutorelease(array) as Id }
 }
@@ -679,6 +688,7 @@ unsafe extern "C" fn shared_storage(class: Id, _sel: Sel) -> Id {
 }
 
 fn cookie_array(cookies: Vec<Cookie>) -> Id {
+    let pool = objc::arc::pool_push();
     let objects: Vec<CFTypeRef> = cookies
         .into_iter()
         .map(|c| make_cookie(c) as CFTypeRef)
@@ -688,6 +698,7 @@ fn cookie_array(cookies: Vec<Cookie>) -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
+    objc::arc::pool_pop(pool);
     // SAFETY: a fresh array this call owns.
     unsafe { corefoundation::api::CFAutorelease(array) as Id }
 }
