@@ -1302,6 +1302,18 @@ mod handoff {
 
     thread_local! {
         static PENDING: Cell<usize> = const { Cell::new(0) };
+        /// Return address of the outermost guest msgSend that entered the
+        /// currently-running Rust IMP. Set by msgSend trampolines before tail-
+        /// jumping to the IMP; consumed by autorelease_return().
+        static CURRENT_IMP_RA: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn set_imp_ra(ra: usize) {
+        CURRENT_IMP_RA.set(ra);
+    }
+
+    pub(super) fn current_imp_ra() -> usize {
+        CURRENT_IMP_RA.get()
     }
 
     /// Whether the caller returned to at `ra` claims the object at once.
@@ -1355,7 +1367,7 @@ mod handoff {
     /// claiming caller, or autorelease it.
     pub(super) unsafe extern "C" fn give(object: Id, ra: usize) -> Id {
         // SAFETY: `ra` came from the trampoline, which read the return address.
-        if !object.is_null() && unsafe { caller_claims(ra) } {
+        if !object.is_null() && ra != 0 && unsafe { caller_claims(ra) } {
             let stale = PENDING.replace(object as usize);
             if stale != 0 {
                 // A handoff nobody claimed; its reference was owed to a pool.
@@ -1375,9 +1387,31 @@ mod handoff {
         true
     }
 
+
     pub(super) unsafe extern "C" fn retain_and_give(object: Id, ra: usize) -> Id {
         unsafe { give(crate::arc::retain(object), ra) }
     }
+}
+
+/// `extern "C"` entry for msgSend trampolines.
+pub(crate) unsafe extern "C" fn set_current_imp_ra_extern(ra: usize) {
+    handoff::set_imp_ra(ra);
+}
+
+/// Autorelease `object` but participate in the ARC return-value handoff when
+/// the current IMP was entered from a guest call site that will claim it.
+/// Falls back to ordinary autorelease when no handoff applies.
+pub fn autorelease_return(object: Id) -> Id {
+    let ra = handoff::current_imp_ra();
+    // SAFETY: `ra` was stored by msgSend at IMP entry and is a guest return
+    // address (or 0 / a stale Rust address, which caller_claims will reject).
+    unsafe { handoff::give(object, ra) }
+}
+
+/// Like `autorelease_return` but retains first, for callee-retained returns.
+pub fn retain_autorelease_return(object: Id) -> Id {
+    let ra = handoff::current_imp_ra();
+    unsafe { handoff::retain_and_give(object, ra) }
 }
 
 /// Enters `$target(object, return address)`.
@@ -1615,6 +1649,113 @@ mod tests {
         assert_eq!(crate::arc::retain_count(object), 2);
         crate::arc::release(object);
         crate::arc::release(object);
+    }
+
+    #[test]
+    fn autorelease_return_hands_off_when_imp_ra_claims() {
+        let claimer = objc_retainAutoreleasedReturnValue as *const () as usize;
+        for through_stub in [false, true] {
+            let (_code, ra) = caller(through_stub, claimer);
+            let object = object();
+            handoff::set_imp_ra(ra);
+            let count = after_pool(object, || unsafe {
+                let returned = autorelease_return(object);
+                assert_eq!(objc_retainAutoreleasedReturnValue(returned), object);
+                assert_eq!(crate::arc::retain_count(object), 1, "{through_stub}");
+            });
+            assert_eq!(count, 1, "through_stub={through_stub}");
+            crate::arc::release(object);
+        }
+    }
+
+    #[test]
+    fn autorelease_return_autoreleases_when_imp_ra_does_not_claim() {
+        let (_code, ra) = caller(false, objc_retain as *const () as usize);
+        let object = object();
+        crate::arc::retain(object);
+        handoff::set_imp_ra(ra);
+        let count = after_pool(object, || {
+            let returned = autorelease_return(object);
+            assert_eq!(returned, object);
+        });
+        assert_eq!(count, 1);
+        crate::arc::release(object);
+    }
+
+    #[test]
+    fn autorelease_return_without_ra_autoreleases() {
+        let object = object();
+        crate::arc::retain(object);
+        handoff::set_imp_ra(0);
+        let count = after_pool(object, || {
+            let returned = autorelease_return(object);
+            assert_eq!(returned, object);
+        });
+        assert_eq!(count, 1);
+        crate::arc::release(object);
+    }
+
+    #[test]
+    fn retain_autorelease_return_hands_off_retained_value() {
+        let claimer = objc_retainAutoreleasedReturnValue as *const () as usize;
+        let (_code, ra) = caller(false, claimer);
+        let object = object();
+        handoff::set_imp_ra(ra);
+        let count = after_pool(object, || unsafe {
+            let returned = retain_autorelease_return(object);
+            assert_eq!(crate::arc::retain_count(object), 2);
+            assert_eq!(objc_retainAutoreleasedReturnValue(returned), object);
+            assert_eq!(crate::arc::retain_count(object), 2);
+            crate::arc::release(object);
+        });
+        assert_eq!(count, 1);
+        crate::arc::release(object);
+    }
+
+    #[test]
+    fn autorelease_return_imp_through_msgsend_is_autoreleased_without_claim() {
+        crate::bootstrap();
+        unsafe extern "C" fn imp(_this: Id, _sel: Sel) -> Id {
+            let obj = object();
+            crate::arc::retain(obj);
+            autorelease_return(obj)
+        }
+        let base = crate::class::lookup(c"NSObject").unwrap();
+        let cls = crate::class::allocate_pair(Some(base), c"RosemaryHandoffImp1", 0).unwrap();
+        assert!(cls.add_method(crate::sel::get("handoffProbe"), imp as *const c_void, c"@@:"));
+        crate::class::register_pair(cls);
+        let receiver = crate::object::create_instance(cls, 0);
+        let send: extern "C" fn(Id, Sel) -> Id = unsafe { std::mem::transmute(crate::msg::entry()) };
+        let pool = crate::arc::pool_push();
+        let got = send(receiver, crate::sel::get("handoffProbe"));
+        assert!(!got.is_null());
+        let before = crate::arc::retain_count(got);
+        crate::arc::pool_pop(pool);
+        let after = crate::arc::retain_count(got);
+        assert_eq!(before, after + 1);
+        crate::arc::release(got);
+        crate::arc::release(receiver);
+    }
+
+    #[test]
+    fn msgsend_captures_imp_return_address() {
+        crate::bootstrap();
+        static SEEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        unsafe extern "C" fn imp(_this: Id, _sel: Sel) -> Id {
+            SEEN.store(handoff::current_imp_ra(), std::sync::atomic::Ordering::Relaxed);
+            std::ptr::null_mut()
+        }
+        let base = crate::class::lookup(c"NSObject").unwrap();
+        let cls = crate::class::allocate_pair(Some(base), c"RosemaryHandoffImp2", 0).unwrap();
+        assert!(cls.add_method(crate::sel::get("raProbe"), imp as *const c_void, c"@@:"));
+        crate::class::register_pair(cls);
+        let receiver = crate::object::create_instance(cls, 0);
+        let send: extern "C" fn(Id, Sel) -> Id = unsafe { std::mem::transmute(crate::msg::entry()) };
+        SEEN.store(0, std::sync::atomic::Ordering::Relaxed);
+        let got = send(receiver, crate::sel::get("raProbe"));
+        assert!(got.is_null());
+        assert_ne!(SEEN.load(std::sync::atomic::Ordering::Relaxed), 0);
+        crate::arc::release(receiver);
     }
 
     /// A retaining association keeps its value alive, and the value is let
