@@ -183,7 +183,7 @@ unsafe extern "C" fn arguments(_receiver: Id, _sel: Sel) -> Id {
         unsafe { corefoundation::api::CFRelease(string) };
     }
     // SAFETY: a fresh array this call owns.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 unsafe extern "C" fn environment(_receiver: Id, _sel: Sel) -> Id {
@@ -224,7 +224,7 @@ unsafe extern "C" fn environment(_receiver: Id, _sel: Sel) -> Id {
         }
     }
     // SAFETY: a fresh dictionary this call owns.
-    unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// `-systemUptime`, seconds the machine has been awake since boot as a `double`.

@@ -183,7 +183,7 @@ unsafe extern "C" fn arguments(receiver: Id, _sel: Sel) -> Id {
         objc::arc::release(string);
     }
     // SAFETY: a fresh array.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 unsafe extern "C" fn set_directory_path(receiver: Id, _sel: Sel, path: Id) {
@@ -269,7 +269,7 @@ unsafe extern "C" fn environment(receiver: Id, _sel: Sel) -> Id {
         objc::arc::release(value);
     }
     // SAFETY: a fresh dictionary.
-    unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 fn set_stdio(receiver: Id, slot: usize, object: Id) {

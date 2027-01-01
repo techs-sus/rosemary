@@ -93,12 +93,14 @@ pub(crate) unsafe fn make_with_user_info(
     description: &str,
     user_info: Id,
 ) -> Id {
-    objc::api::autorelease_return(made(Contents {
+    let error = made(Contents {
         domain: domain.to_string(),
         code,
         description: description.to_string(),
         user_info: objc::arc::retain(user_info),
-    }))
+    });
+    // SAFETY: a fresh error object.
+    unsafe { corefoundation::api::CFAutorelease(error as corefoundation::base::CFTypeRef) as Id }
 }
 
 /// A new error holding `contents`, at +1.
@@ -235,8 +237,8 @@ unsafe extern "C" fn user_info(receiver: Id, _sel: Sel) -> Id {
     unsafe {
         corefoundation::api::CFRelease(key as corefoundation::base::CFTypeRef);
         corefoundation::api::CFRelease(value as corefoundation::base::CFTypeRef);
-        corefoundation::api::CFAutorelease(dictionary) as Id
     }
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 unsafe extern "C" fn dealloc(receiver: Id, _sel: Sel) {
@@ -290,7 +292,7 @@ unsafe extern "C" fn localized_recovery_options(receiver: Id, _sel: Sel) -> Id {
 fn autoreleased(text: &str) -> Id {
     let string = crate::string::from_str(text);
     // SAFETY: a string this call just created.
-    unsafe { corefoundation::api::CFAutorelease(string as corefoundation::base::CFTypeRef) as Id }
+    objc::api::autorelease_return(string as Id)
 }
 
 /// The CoreFoundation spellings, for the `CFErrorRef` an `NSError` is.

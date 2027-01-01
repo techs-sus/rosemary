@@ -209,7 +209,7 @@ unsafe extern "C" fn current_locale(_class: Id, _sel: Sel) -> Id {
 /// send it to a language the user never asked for.
 unsafe extern "C" fn preferred_languages(_class: Id, _sel: Sel) -> Id {
     // SAFETY: a fresh object this call owns.
-    unsafe { corefoundation::api::CFAutorelease(preferred_languages_array()) as Id }
+    objc::api::autorelease_return(preferred_languages_array() as Id)
 }
 
 /// The array [`preferred_languages`] answers, with one reference the caller owns.
@@ -242,7 +242,7 @@ unsafe extern "C" fn iso_language_codes(_class: Id, _sel: Sel) -> Id {
         for code in codes {
             corefoundation::api::CFRelease(code);
         }
-        corefoundation::api::CFAutorelease(array) as Id
+        objc::api::autorelease_return(array as Id)
     }
 }
 

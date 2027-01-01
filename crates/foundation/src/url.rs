@@ -215,7 +215,7 @@ unsafe extern "C" fn port(receiver: Id, _sel: Sel) -> Id {
     let number = corefoundation::collections::new_number(
         corefoundation::collections::Number::Integer(i64::from(port)),
     );
-    unsafe { corefoundation::api::CFAutorelease(number) as Id }
+    objc::api::autorelease_return(number as Id)
 }
 
 unsafe extern "C" fn has_directory_path(receiver: Id, _sel: Sel) -> u8 {
@@ -319,7 +319,7 @@ unsafe extern "C" fn stop_accessing_security_scope(_receiver: Id, _sel: Sel) {}
 fn autoreleased(text: &str) -> Id {
     let string = crate::string::from_str(text);
     // SAFETY: a string this call just created.
-    unsafe { corefoundation::api::CFAutorelease(string as corefoundation::base::CFTypeRef) as Id }
+    objc::api::autorelease_return(string as Id)
 }
 
 /// The file path a URL stands for, for the path arithmetic below.
@@ -339,7 +339,7 @@ unsafe fn file_path_of(receiver: Id) -> Option<String> {
 fn autoreleased_file_url(path: &str, directory: bool) -> Id {
     let url = corefoundation::url::new_file_url(path, directory);
     // SAFETY: a URL this call just made.
-    unsafe { corefoundation::api::CFAutorelease(url) as Id }
+    objc::api::autorelease_return(url as Id)
 }
 
 /// Collapse the path-only components Foundation standardizes without consulting
@@ -380,11 +380,9 @@ unsafe extern "C" fn url_by_standardizing_path(receiver: Id, _sel: Sel) -> Id {
     let Some(path) = url.file_path() else {
         // Path standardization is meaningful for file URLs. Preserve another
         // URL unchanged rather than corrupting its authority, query or fragment.
-        return unsafe {
-            corefoundation::api::CFAutorelease(corefoundation::api::CFRetain(
-                receiver as corefoundation::base::CFTypeRef,
-            )) as Id
-        };
+        return objc::api::autorelease_return(unsafe {
+            corefoundation::api::CFRetain(receiver as corefoundation::base::CFTypeRef) as Id
+        });
     };
     let directory = url.text.ends_with('/');
     autoreleased_file_url(&standardized_file_path(&path), directory)
@@ -512,15 +510,15 @@ unsafe extern "C" fn path_components(receiver: Id, _sel: Sel) -> Id {
         for part in parts {
             corefoundation::api::CFRelease(part);
         }
-        corefoundation::api::CFAutorelease(array) as Id
     }
+    objc::api::autorelease_return(array as Id)
 }
 
 unsafe extern "C" fn url_by_deleting_path_extension(receiver: Id, _sel: Sel) -> Id {
     let url = unsafe {
         corefoundation::api::CFURLCreateCopyDeletingPathExtension(std::ptr::null(), receiver as _)
     };
-    unsafe { corefoundation::api::CFAutorelease(url) as Id }
+    objc::api::autorelease_return(url as Id)
 }
 
 fn reachability_error_code(error: &std::io::Error) -> i64 {
@@ -712,7 +710,7 @@ unsafe extern "C" fn resource_values_for_keys(
     }
     objc::arc::pool_pop(pool);
     // SAFETY: a fresh dictionary.
-    unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// `-getResourceValue:forKey:error:`, the one-key form.
@@ -918,7 +916,7 @@ unsafe extern "C" fn data_representation(receiver: Id, _sel: Sel) -> Id {
     let text = url.relative.as_ref().unwrap_or(&url.text);
     let data = corefoundation::collections::new_data(text.clone().into_bytes());
     // SAFETY: the data just made, whose reference the pool takes.
-    unsafe { corefoundation::api::CFAutorelease(data) as Id }
+    objc::api::autorelease_return(data as Id)
 }
 
 /// `-baseURL`: the URL a relative one was resolved against, else nil.
@@ -1069,7 +1067,7 @@ unsafe extern "C" fn bookmark_data_with_options(
         return std::ptr::null_mut();
     }
     // SAFETY: a fresh object.
-    unsafe { corefoundation::api::CFAutorelease(data) as Id }
+    objc::api::autorelease_return(data as Id)
 }
 
 /// `+URLByResolvingBookmarkData:options:relativeToURL:bookmarkDataIsStale:error:`,
@@ -1109,7 +1107,7 @@ unsafe extern "C" fn url_by_resolving_bookmark_data(
         return std::ptr::null_mut();
     }
     // SAFETY: a fresh object.
-    unsafe { corefoundation::api::CFAutorelease(url) as Id }
+    objc::api::autorelease_return(url as Id)
 }
 
 /// `+bookmarkDataWithContentsOfURL:error:`: the bookmark an alias file holds.
@@ -1177,7 +1175,7 @@ unsafe extern "C" fn bookmark_data_with_contents_of_url(
         Some(contents) if alias && contents.starts_with(BOOKMARK_MAGIC) => {
             let data = corefoundation::collections::new_data(contents);
             // SAFETY: a fresh data object.
-            unsafe { corefoundation::api::CFAutorelease(data) as Id }
+            objc::api::autorelease_return(data as Id)
         }
         _ => fail(crate::error::make(
             "NSCocoaErrorDomain",

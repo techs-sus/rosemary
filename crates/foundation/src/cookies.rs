@@ -256,8 +256,7 @@ fn make_cookie(cookie: Cookie) -> Id {
     unsafe {
         (*(object as *mut CookieObject)).cookie = Box::into_raw(Box::new(cookie));
     }
-    // SAFETY: a fresh object the caller does not own.
-    unsafe { corefoundation::api::CFAutorelease(object as CFTypeRef) as Id }
+    object
 }
 
 /// The text of an `NSString`, or the empty string for nil.
@@ -365,7 +364,7 @@ unsafe extern "C" fn cookie_with_properties(_class: Id, _sel: Sel, properties: I
         true => None,
         false => unsafe { expiry(object(&["NSHTTPCookieExpires", "Expires", "expires"])) },
     };
-    make_cookie(Cookie {
+    objc::api::autorelease_return(make_cookie(Cookie {
         name,
         value,
         domain,
@@ -378,7 +377,7 @@ unsafe extern "C" fn cookie_with_properties(_class: Id, _sel: Sel, properties: I
         same_site,
         expires,
         scope_unknown: false,
-    })
+    }))
 }
 
 /// The host in an `NSHTTPCookieOriginURL`, which Apple's takes as either an
@@ -482,7 +481,6 @@ unsafe extern "C" fn cookies_with_response_header_fields(
             parsed.push(cookie);
         }
     }
-    let pool = objc::arc::pool_push();
     let made: Vec<CFTypeRef> = parsed
         .into_iter()
         .map(|c| make_cookie(c) as CFTypeRef)
@@ -492,7 +490,10 @@ unsafe extern "C" fn cookies_with_response_header_fields(
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::pool_pop(pool);
+    for object in &made {
+        // SAFETY: a cookie this function made and the array has retained.
+        unsafe { corefoundation::api::CFRelease(*object) };
+    }
     // SAFETY: a fresh array this call owns.
     objc::api::autorelease_return(array as Id)
 }
@@ -753,8 +754,7 @@ fn attributes(header: &str) -> String {
 
 fn autoreleased(text: &str) -> Id {
     let string = crate::string::from_str(text);
-    // SAFETY: a fresh object.
-    unsafe { corefoundation::api::CFAutorelease(string as CFTypeRef) as Id }
+    objc::api::autorelease_return(string)
 }
 
 /// The one storage. Retained forever, for the reason `NSLocale`'s singleton is:
@@ -776,7 +776,6 @@ unsafe extern "C" fn shared_storage(class: Id, _sel: Sel) -> Id {
 }
 
 fn cookie_array(cookies: Vec<Cookie>) -> Id {
-    let pool = objc::arc::pool_push();
     let objects: Vec<CFTypeRef> = cookies
         .into_iter()
         .map(|c| make_cookie(c) as CFTypeRef)
@@ -786,7 +785,10 @@ fn cookie_array(cookies: Vec<Cookie>) -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::pool_pop(pool);
+    for object in &objects {
+        // SAFETY: a cookie this function made and the array has retained.
+        unsafe { corefoundation::api::CFRelease(*object) };
+    }
     // SAFETY: a fresh array this call owns.
     objc::api::autorelease_return(array as Id)
 }
@@ -909,8 +911,9 @@ unsafe extern "C" fn request_header_fields(_class: Id, _sel: Sel, cookies: Id) -
     unsafe {
         corefoundation::api::CFRelease(key as CFTypeRef);
         corefoundation::api::CFRelease(value as CFTypeRef);
-        corefoundation::api::CFAutorelease(dictionary) as Id
     }
+    // SAFETY: a fresh dictionary this call owns.
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// `-setCookieAcceptPolicy:` and its getter.

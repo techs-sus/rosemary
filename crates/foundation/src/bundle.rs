@@ -1892,7 +1892,7 @@ pub(crate) mod class {
             unsafe { corefoundation::api::CFRelease(string) };
         }
         // SAFETY: a fresh array.
-        unsafe { corefoundation::api::CFAutorelease(array) as Id }
+        objc::api::autorelease_return(array as Id)
     }
 
     unsafe extern "C" fn preferred_localizations(receiver: Id, _sel: Sel) -> Id {
@@ -2043,12 +2043,10 @@ pub(crate) mod class {
             return std::ptr::null_mut();
         };
         // SAFETY: a URL this call just made.
-        unsafe {
-            corefoundation::api::CFAutorelease(corefoundation::url::new_file_url(
-                &p.to_string_lossy(),
-                true,
-            )) as Id
-        }
+        objc::api::autorelease_return(corefoundation::url::new_file_url(
+            &p.to_string_lossy(),
+            true,
+        ) as Id)
     }
 
     fn resource_file_url(p: Option<std::path::PathBuf>) -> Id {
@@ -2062,12 +2060,10 @@ pub(crate) mod class {
             return std::ptr::null_mut();
         };
         // SAFETY: a URL this call just made.
-        unsafe {
-            corefoundation::api::CFAutorelease(corefoundation::url::new_file_url(
-                &p.to_string_lossy(),
-                directory,
-            )) as Id
-        }
+        objc::api::autorelease_return(corefoundation::url::new_file_url(
+            &p.to_string_lossy(),
+            directory,
+        ) as Id)
     }
 
     unsafe extern "C" fn bundle_url(receiver: Id, _sel: Sel) -> Id {
@@ -2089,12 +2085,10 @@ pub(crate) mod class {
             return std::ptr::null_mut();
         };
         // SAFETY: a URL this call just made.
-        unsafe {
-            corefoundation::api::CFAutorelease(corefoundation::url::new_file_url(
-                &path.to_string_lossy(),
-                false,
-            )) as Id
-        }
+        objc::api::autorelease_return(corefoundation::url::new_file_url(
+            &path.to_string_lossy(),
+            false,
+        ) as Id)
     }
 
     unsafe extern "C" fn resource_path(receiver: Id, _sel: Sel) -> Id {

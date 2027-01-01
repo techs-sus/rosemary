@@ -33,28 +33,21 @@ unsafe extern "C" fn object_at_index(receiver: Id, _sel: Sel, index: usize) -> I
 /// # Safety
 ///
 /// `receiver` is an array.
-unsafe fn array_adding(receiver: Id, extra: &[CFTypeRef]) -> Id {
+unsafe fn array_adding(receiver: Id, extra: &[CFTypeRef]) -> CFTypeRef {
     // SAFETY: an array, by the caller.
     let mut values = unsafe { collections::array(receiver as CFTypeRef) }
         .map(|a| a.values.clone())
         .unwrap_or_default();
     values.extend_from_slice(extra);
-    // SAFETY: a fresh array holding live objects.
-    unsafe {
-        api::CFAutorelease(collections::new_array(
-            &values,
-            Policy::from_type_callbacks(),
-            false,
-        )) as Id
-    }
+    collections::new_array(&values, Policy::from_type_callbacks(), false)
 }
 
 unsafe extern "C" fn array_by_adding_object(receiver: Id, _sel: Sel, object: Id) -> Id {
     if object.is_null() {
         objc::fail!("-[NSArray arrayByAddingObject:]: object cannot be nil");
     }
-    // SAFETY: an array and a live object.
-    unsafe { array_adding(receiver, &[object as CFTypeRef]) }
+    // SAFETY: an array and a live object; hand off at the IMP boundary.
+    objc::api::autorelease_return(array_adding(receiver, &[object as CFTypeRef]) as Id)
 }
 
 /// The elements of an `NSArray`: its own storage when it is one of this
@@ -90,8 +83,8 @@ pub unsafe fn elements_of(array: Id) -> Option<Vec<CFTypeRef>> {
 unsafe extern "C" fn array_by_adding_objects(receiver: Id, _sel: Sel, other: Id) -> Id {
     // SAFETY: an array, and an array or nil.
     let extra = unsafe { elements_of(other) }.unwrap_or_default();
-    // SAFETY: an array.
-    unsafe { array_adding(receiver, &extra) }
+    // SAFETY: an array; hand off at the IMP boundary.
+    objc::api::autorelease_return(array_adding(receiver, &extra) as Id)
 }
 
 unsafe extern "C" fn subarray_with_range(
@@ -114,8 +107,8 @@ unsafe extern "C" fn subarray_with_range(
         );
     };
     let sub = collections::new_array(&array.values[location..end], array.policy, false);
-    // SAFETY: a fresh array.
-    unsafe { api::CFAutorelease(sub) as Id }
+    // SAFETY: a fresh array; hand off at the IMP boundary.
+    objc::api::autorelease_return(sub as Id)
 }
 
 /// `-firstObject` and `-lastObject`, which answer nil for an empty array where
@@ -205,11 +198,11 @@ unsafe extern "C" fn sorted_array_using_selector(receiver: Id, _sel: Sel, compar
     sort_by_selector(&mut values, compare);
     // SAFETY: a fresh array follows the convenience-constructor rule.
     unsafe {
-        api::CFAutorelease(collections::new_array(
+        objc::api::autorelease_return(collections::new_array(
             &values,
             Policy::from_type_callbacks(),
             false,
-        )) as Id
+        ) as Id)
     }
 }
 
@@ -803,8 +796,8 @@ unsafe extern "C" fn array_description(receiver: Id, _sel: Sel) -> Id {
     }
     out.push(b')');
     let text = corefoundation::string::from_bytes(&out, false);
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(text) as Id }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    objc::api::autorelease_return(text as Id)
 }
 
 /// `-[NSDictionary description]`, in Apple's braced layout.
@@ -825,8 +818,8 @@ unsafe extern "C" fn dictionary_description(receiver: Id, _sel: Sel) -> Id {
     }
     out.push(b'}');
     let text = corefoundation::string::from_bytes(&out, false);
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(text) as Id }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    objc::api::autorelease_return(text as Id)
 }
 
 /// `+[NSData dataWithContentsOfFile:]`.
@@ -845,8 +838,8 @@ unsafe extern "C" fn data_with_contents_of_file(_class: Id, _sel: Sel, path: Id)
         return std::ptr::null_mut();
     };
     let data = collections::new_data(bytes);
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(data) as Id }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    objc::api::autorelease_return(data as Id)
 }
 
 /// `+dataWithContentsOfFile:options:error:`. The reading options only tune
@@ -1475,24 +1468,24 @@ unsafe extern "C" fn new_array(_class: Id, _sel: Sel) -> Id {
 }
 
 unsafe extern "C" fn array_fn(class: Id, _sel: Sel) -> Id {
-    // SAFETY: a fresh object.
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
     unsafe {
-        api::CFAutorelease(collections::new_array(
+        objc::api::autorelease_return(collections::new_array(
             &[],
             Policy::from_type_callbacks(),
             mutable_receiver(class, c"NSMutableArray"),
-        )) as Id
+        ) as Id)
     }
 }
 
 unsafe extern "C" fn array_with_capacity(_class: Id, _sel: Sel, _capacity: usize) -> Id {
-    // SAFETY: a fresh object.
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
     unsafe {
-        api::CFAutorelease(collections::new_array(
+        objc::api::autorelease_return(collections::new_array(
             &[],
             Policy::from_type_callbacks(),
             true,
-        )) as Id
+        ) as Id)
     }
 }
 
@@ -1549,43 +1542,98 @@ unsafe extern "C" fn array_init_copy_items(receiver: Id, sel: Sel, other: Id, co
     result
 }
 
+/// Builds a fresh array for `+arrayWithObjects:count:` / `-initWithObjects:count:`.
+///
+/// Returns a +1 object so callers can choose autorelease-return (factory) or
+/// direct +1 return (init).
+unsafe fn make_array_with_objects_count(class: Id, objects: *const Id, count: usize) -> CFTypeRef {
+    if objects.is_null() && count > 0 {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: the caller says `objects` covers `count` entries.
+    let slice = match count {
+        0 => &[][..],
+        _ => unsafe { std::slice::from_raw_parts(objects as *const CFTypeRef, count) },
+    };
+    collections::new_array(
+        slice,
+        Policy::from_type_callbacks(),
+        mutable_receiver(class, c"NSMutableArray"),
+    )
+}
+
 /// `-initWithObjects:count:`, the counted method `-initWithObjects:` reaches.
 unsafe extern "C" fn array_init_with_objects_count(
     receiver: Id,
-    sel: Sel,
+    _sel: Sel,
     objects: *const Id,
     count: usize,
 ) -> Id {
     let class = class_of_placeholder(receiver);
     objc::arc::release(receiver);
-    // SAFETY: forwarded; the answer is autoreleased and the caller owns an init.
-    objc::arc::retain(unsafe { array_with_objects_count(class, sel, objects, count) })
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_array_with_objects_count(class, objects, count) as Id
+}
+
+/// Builds a fresh dictionary for `+dictionaryWithObjects:forKeys:count:` /
+/// `-initWithObjects:forKeys:count:`.
+///
+/// Returns a +1 object so callers can choose autorelease-return (factory) or
+/// direct +1 return (init).
+unsafe fn make_dictionary_with_objects_for_keys_count(
+    class: Id,
+    objects: *const Id,
+    keys: *const Id,
+    count: usize,
+) -> CFTypeRef {
+    if (objects.is_null() || keys.is_null()) && count > 0 {
+        return std::ptr::null_mut();
+    }
+    // SAFETY: the caller says both arrays cover `count` entries.
+    let pairs: Vec<(CFTypeRef, CFTypeRef)> = match count {
+        0 => Vec::new(),
+        _ => unsafe {
+            std::slice::from_raw_parts(keys as *const CFTypeRef, count)
+                .iter()
+                .map(|key| kept_key(*key))
+                .zip(
+                    std::slice::from_raw_parts(objects as *const CFTypeRef, count)
+                        .iter()
+                        .copied(),
+                )
+                .collect()
+        },
+    };
+    collections::new_dictionary(
+        &pairs,
+        Policy::from_key_callbacks(),
+        Policy::from_type_callbacks(),
+        mutable_receiver(class, c"NSMutableDictionary"),
+    )
 }
 
 /// `-initWithObjects:forKeys:count:`.
 unsafe extern "C" fn dictionary_init_with_objects_for_keys_count(
     receiver: Id,
-    sel: Sel,
+    _sel: Sel,
     objects: *const Id,
     keys: *const Id,
     count: usize,
 ) -> Id {
     let class = class_of_placeholder(receiver);
     objc::arc::release(receiver);
-    // SAFETY: as above.
-    objc::arc::retain(unsafe {
-        dictionary_with_objects_for_keys_count(class, sel, objects, keys, count)
-    })
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_dictionary_with_objects_for_keys_count(class, objects, keys, count) as Id
 }
 
 unsafe extern "C" fn array_with_object(class: Id, _sel: Sel, object: Id) -> Id {
     // SAFETY: a fresh object holding a live one.
     unsafe {
-        api::CFAutorelease(collections::new_array(
+        objc::api::autorelease_return(collections::new_array(
             &[object as CFTypeRef],
             Policy::from_type_callbacks(),
             mutable_receiver(class, c"NSMutableArray"),
-        )) as Id
+        ) as Id)
     }
 }
 
@@ -1601,11 +1649,11 @@ unsafe extern "C" fn array_with_array(class: Id, _sel: Sel, other: Id) -> Id {
     };
     // SAFETY: a fresh object holding live ones.
     unsafe {
-        api::CFAutorelease(collections::new_array(
+        objc::api::autorelease_return(collections::new_array(
             &values,
             Policy::from_type_callbacks(),
             mutable_receiver(class, c"NSMutableArray"),
-        )) as Id
+        ) as Id)
     }
 }
 
@@ -1617,22 +1665,8 @@ unsafe extern "C" fn array_with_objects_count(
     objects: *const Id,
     count: usize,
 ) -> Id {
-    if objects.is_null() && count > 0 {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: the caller says `objects` covers `count` entries.
-    let slice = match count {
-        0 => &[][..],
-        _ => unsafe { std::slice::from_raw_parts(objects as *const CFTypeRef, count) },
-    };
-    // SAFETY: a fresh object.
-    unsafe {
-        api::CFAutorelease(collections::new_array(
-            slice,
-            Policy::from_type_callbacks(),
-            mutable_receiver(class, c"NSMutableArray"),
-        )) as Id
-    }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_array_with_objects_count(class, objects, count) as Id)
 }
 
 unsafe extern "C" fn dictionary_count(receiver: Id, _sel: Sel) -> usize {
@@ -1821,26 +1855,29 @@ unsafe extern "C" fn remove_objects_for_keys(receiver: Id, _sel: Sel, keys: Id) 
     }
 }
 
-/// `+dictionaryWithDictionary:`, mutable when sent to `NSMutableDictionary`.
-unsafe extern "C" fn dictionary_with_dictionary(class: Id, _sel: Sel, other: Id) -> Id {
+unsafe fn make_dictionary_with_dictionary(class: Id, other: Id) -> CFTypeRef {
     let entries =
         entries_of(other, "+[NSDictionary dictionaryWithDictionary:]").unwrap_or_default();
-    let dictionary = collections::new_dictionary(
+    collections::new_dictionary(
         &entries,
         Policy::from_key_callbacks(),
         Policy::from_type_callbacks(),
         mutable_receiver(class, c"NSMutableDictionary"),
-    );
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(dictionary) as Id }
+    )
+}
+
+/// `+dictionaryWithDictionary:`, mutable when sent to `NSMutableDictionary`.
+unsafe extern "C" fn dictionary_with_dictionary(class: Id, _sel: Sel, other: Id) -> Id {
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_dictionary_with_dictionary(class, other) as Id)
 }
 
 /// `-initWithDictionary:`.
-unsafe extern "C" fn dictionary_init_with_dictionary(receiver: Id, sel: Sel, other: Id) -> Id {
+unsafe extern "C" fn dictionary_init_with_dictionary(receiver: Id, _sel: Sel, other: Id) -> Id {
     let class = class_of_placeholder(receiver);
     objc::arc::release(receiver);
-    // SAFETY: forwarded; the answer is autoreleased and the caller owns an init.
-    objc::arc::retain(unsafe { dictionary_with_dictionary(class, sel, other) })
+    // SAFETY: a fresh +1 object; init returns retained.
+    unsafe { make_dictionary_with_dictionary(class, other) as Id }
 }
 
 /// `+dictionaryWithObjects:forKeys:`, the two-array spelling.
@@ -1881,8 +1918,8 @@ unsafe extern "C" fn dictionary_with_objects_for_keys(
         Policy::from_type_callbacks(),
         mutable_receiver(class, c"NSMutableDictionary"),
     );
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(dictionary) as Id }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// `-allKeysForObject:`: every key whose value is equal to the argument.
@@ -2189,21 +2226,21 @@ unsafe extern "C" fn new_dictionary(_class: Id, _sel: Sel) -> Id {
 }
 
 unsafe extern "C" fn dictionary(_class: Id, _sel: Sel) -> Id {
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(new_dictionary(_class, _sel) as CFTypeRef) as Id }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(new_dictionary(_class, _sel))
 }
 
 /// `+[NSDictionary dictionary]`: an empty dictionary that stays empty.
 unsafe extern "C" fn empty_dictionary(_class: Id, _sel: Sel) -> Id {
     let policy = corefoundation::callbacks::Policy::from_type_callbacks();
     let dictionary = collections::new_dictionary(&[], policy, policy, false);
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(dictionary) as Id }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 unsafe extern "C" fn dictionary_with_capacity(_class: Id, _sel: Sel, _capacity: usize) -> Id {
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(new_dictionary(_class, _sel) as CFTypeRef) as Id }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(new_dictionary(_class, _sel))
 }
 
 /// `+dictionaryWithObject:forKey:`, the one-pair spelling.
@@ -2222,8 +2259,8 @@ unsafe extern "C" fn dictionary_with_object_for_key(
         Policy::from_type_callbacks(),
         mutable_receiver(class, c"NSMutableDictionary"),
     );
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(dictionary) as Id }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// `+dictionaryWithObjects:forKeys:count:`, the counted spelling.
@@ -2234,32 +2271,11 @@ unsafe extern "C" fn dictionary_with_objects_for_keys_count(
     keys: *const Id,
     count: usize,
 ) -> Id {
-    if (objects.is_null() || keys.is_null()) && count > 0 {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: the caller says both arrays cover `count` entries.
-    let pairs: Vec<(CFTypeRef, CFTypeRef)> = match count {
-        0 => Vec::new(),
-        _ => unsafe {
-            std::slice::from_raw_parts(keys as *const CFTypeRef, count)
-                .iter()
-                .map(|key| kept_key(*key))
-                .zip(
-                    std::slice::from_raw_parts(objects as *const CFTypeRef, count)
-                        .iter()
-                        .copied(),
-                )
-                .collect()
-        },
-    };
-    // SAFETY: a fresh object.
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
     unsafe {
-        api::CFAutorelease(collections::new_dictionary(
-            &pairs,
-            Policy::from_key_callbacks(),
-            Policy::from_type_callbacks(),
-            mutable_receiver(class, c"NSMutableDictionary"),
-        )) as Id
+        objc::api::autorelease_return(
+            make_dictionary_with_objects_for_keys_count(class, objects, keys, count) as Id,
+        )
     }
 }
 
@@ -2275,19 +2291,41 @@ unsafe extern "C" fn data_bytes(receiver: Id, _sel: Sel) -> *const u8 {
 
 unsafe extern "C" fn data_with_bytes(_class: Id, _sel: Sel, bytes: *const u8, length: usize) -> Id {
     // SAFETY: the caller says `bytes` covers `length` bytes.
-    unsafe { api::CFAutorelease(api::CFDataCreate(std::ptr::null(), bytes, length as isize)) as Id }
+    unsafe {
+        objc::api::autorelease_return(api::CFDataCreate(std::ptr::null(), bytes, length as isize) as Id)
+    }
+}
+
+fn make_data_with_bytes_no_copy(
+    bytes: *const u8,
+    length: usize,
+    free_when_done: u8,
+) -> CFTypeRef {
+    let deallocator = match free_when_done {
+        0 => api::standard_allocator(api::StandardAllocator::Null),
+        _ => std::ptr::null(),
+    };
+    // SAFETY: the caller says `bytes` covers `length` bytes.
+    unsafe {
+        api::CFDataCreateWithBytesNoCopy(
+            std::ptr::null(),
+            bytes,
+            length as isize,
+            deallocator,
+        )
+    }
 }
 
 /// `+[NSData dataWithBytesNoCopy:length:]`, which takes the buffer: this is
 /// `freeWhenDone:YES`.
 unsafe extern "C" fn data_with_bytes_no_copy(
-    class: Id,
-    sel: Sel,
+    _class: Id,
+    _sel: Sel,
     bytes: *const u8,
     length: usize,
 ) -> Id {
-    // SAFETY: forwarded.
-    unsafe { data_with_bytes_no_copy_free(class, sel, bytes, length, 1) }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_data_with_bytes_no_copy(bytes, length, 1) as Id)
 }
 
 /// `+[NSData dataWithBytesNoCopy:length:freeWhenDone:]`: CoreFoundation's
@@ -2299,18 +2337,9 @@ unsafe extern "C" fn data_with_bytes_no_copy_free(
     length: usize,
     free_when_done: u8,
 ) -> Id {
-    let deallocator = match free_when_done {
-        0 => api::standard_allocator(api::StandardAllocator::Null),
-        _ => std::ptr::null(),
-    };
-    // SAFETY: the caller says `bytes` covers `length` bytes.
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
     unsafe {
-        api::CFAutorelease(api::CFDataCreateWithBytesNoCopy(
-            std::ptr::null(),
-            bytes,
-            length as isize,
-            deallocator,
-        )) as Id
+        objc::api::autorelease_return(make_data_with_bytes_no_copy(bytes, length, free_when_done) as Id)
     }
 }
 
@@ -2346,9 +2375,8 @@ fn replace_receiver(receiver: Id, bytes: Vec<u8>) -> Id {
     collections::new_data(bytes) as Id
 }
 
-fn autoreleased_data(bytes: Vec<u8>) -> Id {
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(collections::new_data(bytes)) as Id }
+fn make_data(bytes: Vec<u8>) -> CFTypeRef {
+    collections::new_data(bytes)
 }
 
 unsafe extern "C" fn data_init(receiver: Id, _sel: Sel) -> Id {
@@ -2473,20 +2501,25 @@ unsafe extern "C" fn data_init_with_length(receiver: Id, _sel: Sel, length: usiz
 }
 
 unsafe extern "C" fn data_empty(_class: Id, _sel: Sel) -> Id {
-    autoreleased_data(Vec::new())
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_data(Vec::new()) as Id)
 }
 
 unsafe extern "C" fn data_with_data(_class: Id, _sel: Sel, other: Id) -> Id {
     // SAFETY: a data object or nil.
-    autoreleased_data(unsafe { data_contents(other) }.to_vec())
+    let bytes = unsafe { data_contents(other) }.to_vec();
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_data(bytes) as Id)
 }
 
 unsafe extern "C" fn data_with_capacity(_class: Id, _sel: Sel, capacity: usize) -> Id {
-    autoreleased_data(Vec::with_capacity(capacity.min(1 << 24)))
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_data(Vec::with_capacity(capacity.min(1 << 24))) as Id)
 }
 
 unsafe extern "C" fn data_with_length(_class: Id, _sel: Sel, length: usize) -> Id {
-    autoreleased_data(vec![0; length])
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    unsafe { objc::api::autorelease_return(make_data(vec![0; length]) as Id) }
 }
 
 unsafe extern "C" fn data_copy(receiver: Id, _sel: Sel) -> Id {
@@ -2572,9 +2605,9 @@ unsafe extern "C" fn data_get_bytes_range(
 
 unsafe extern "C" fn data_subdata(receiver: Id, _sel: Sel, location: usize, length: usize) -> Id {
     // SAFETY: a data object.
-    autoreleased_data(
-        unsafe { data_range(receiver, location, length, "-subdataWithRange:") }.to_vec(),
-    )
+    let bytes = unsafe { data_range(receiver, location, length, "-subdataWithRange:") }.to_vec();
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_data(bytes) as Id)
 }
 
 unsafe extern "C" fn data_set_length(receiver: Id, _sel: Sel, length: usize) {
@@ -2789,66 +2822,74 @@ unsafe extern "C" fn string_value(receiver: Id, _sel: Sel) -> Id {
     };
     let string = crate::string::from_str(&text);
     // SAFETY: a string this call just created.
-    unsafe { api::CFAutorelease(string as CFTypeRef) as Id }
+    objc::api::autorelease_return(string as Id)
+}
+
+fn make_number_int(value: i32) -> CFTypeRef {
+    collections::new_number_of_type(
+        collections::Number::Integer(value as i64),
+        collections::number_type::SINT32,
+    )
+}
+
+fn make_number_integer(value: i64) -> CFTypeRef {
+    collections::new_number(collections::Number::Integer(value))
+}
+
+fn make_number_double(value: f64) -> CFTypeRef {
+    collections::new_number(collections::Number::Float(value))
 }
 
 unsafe extern "C" fn number_with_int(_class: Id, _sel: Sel, value: i32) -> Id {
-    // SAFETY: a fresh object.
-    unsafe {
-        api::CFAutorelease(collections::new_number_of_type(
-            collections::Number::Integer(value as i64),
-            collections::number_type::SINT32,
-        )) as Id
-    }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_number_int(value) as Id)
 }
 
 unsafe extern "C" fn number_with_integer(_class: Id, _sel: Sel, value: i64) -> Id {
-    // SAFETY: a fresh object.
-    unsafe {
-        api::CFAutorelease(collections::new_number(collections::Number::Integer(value))) as Id
-    }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_number_integer(value) as Id)
 }
 
 /// The unsigned 64-bit constructors. A value past `i64::MAX` is kept as its bit
 /// pattern, which `-unsignedLongLongValue` reads back unchanged.
-unsafe extern "C" fn number_with_unsigned_long(class: Id, sel: Sel, value: u64) -> Id {
-    // SAFETY: the same receiver and selector, forwarded.
-    unsafe { number_with_integer(class, sel, value as i64) }
+unsafe extern "C" fn number_with_unsigned_long(_class: Id, _sel: Sel, value: u64) -> Id {
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_number_integer(value as i64) as Id)
 }
 
-unsafe extern "C" fn number_with_unsigned_int(class: Id, sel: Sel, value: u32) -> Id {
+unsafe extern "C" fn number_with_unsigned_int(_class: Id, _sel: Sel, value: u32) -> Id {
     // SAFETY: as above.
-    unsafe { number_with_integer(class, sel, i64::from(value)) }
+    objc::api::autorelease_return(make_number_integer(i64::from(value)) as Id)
 }
 
-unsafe extern "C" fn number_with_short(class: Id, sel: Sel, value: i16) -> Id {
+unsafe extern "C" fn number_with_short(_class: Id, _sel: Sel, value: i16) -> Id {
     // SAFETY: as above.
-    unsafe { number_with_int(class, sel, i32::from(value)) }
+    objc::api::autorelease_return(make_number_int(i32::from(value)) as Id)
 }
 
-unsafe extern "C" fn number_with_unsigned_short(class: Id, sel: Sel, value: u16) -> Id {
+unsafe extern "C" fn number_with_unsigned_short(_class: Id, _sel: Sel, value: u16) -> Id {
     // SAFETY: as above.
-    unsafe { number_with_int(class, sel, i32::from(value)) }
+    objc::api::autorelease_return(make_number_int(i32::from(value)) as Id)
 }
 
-unsafe extern "C" fn number_with_char(class: Id, sel: Sel, value: i8) -> Id {
+unsafe extern "C" fn number_with_char(_class: Id, _sel: Sel, value: i8) -> Id {
     // SAFETY: as above.
-    unsafe { number_with_int(class, sel, i32::from(value)) }
+    objc::api::autorelease_return(make_number_int(i32::from(value)) as Id)
 }
 
-unsafe extern "C" fn number_with_unsigned_char(class: Id, sel: Sel, value: u8) -> Id {
+unsafe extern "C" fn number_with_unsigned_char(_class: Id, _sel: Sel, value: u8) -> Id {
     // SAFETY: as above.
-    unsafe { number_with_int(class, sel, i32::from(value)) }
+    objc::api::autorelease_return(make_number_int(i32::from(value)) as Id)
 }
 
-unsafe extern "C" fn number_with_float(class: Id, sel: Sel, value: f32) -> Id {
+unsafe extern "C" fn number_with_float(_class: Id, _sel: Sel, value: f32) -> Id {
     // SAFETY: as above.
-    unsafe { number_with_double(class, sel, f64::from(value)) }
+    objc::api::autorelease_return(make_number_double(f64::from(value)) as Id)
 }
 
 unsafe extern "C" fn number_with_double(_class: Id, _sel: Sel, value: f64) -> Id {
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(collections::new_number(collections::Number::Float(value))) as Id }
+    // SAFETY: a fresh object; hand off to the caller at the IMP boundary.
+    objc::api::autorelease_return(make_number_double(value) as Id)
 }
 
 /// `+numberWithBool:` is `kCFBooleanTrue` or `kCFBooleanFalse` itself, as
@@ -2862,28 +2903,60 @@ unsafe extern "C" fn number_with_bool(_class: Id, _sel: Sel, value: bool) -> Id 
 /// The `-initWith...:` forms of the constructors above. A number is a
 /// CoreFoundation object whatever `+alloc` made, so the placeholder is
 /// released and a new number returned in its place, owned by the caller.
-macro_rules! number_init {
-    ($($name:ident => $with:ident: $ty:ty),* $(,)?) => {$(
-        unsafe extern "C" fn $name(receiver: Id, sel: Sel, value: $ty) -> Id {
-            objc::arc::release(receiver);
-            // SAFETY: the constructor ignores its receiver.
-            objc::arc::retain(unsafe { $with(std::ptr::null_mut(), sel, value) })
-        }
-    )*};
+unsafe extern "C" fn number_init_int(receiver: Id, _sel: Sel, value: i32) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_int(value) as Id
 }
-
-number_init! {
-    number_init_int => number_with_int: i32,
-    number_init_integer => number_with_integer: i64,
-    number_init_double => number_with_double: f64,
-    number_init_bool => number_with_bool: bool,
-    number_init_unsigned_long => number_with_unsigned_long: u64,
-    number_init_unsigned_int => number_with_unsigned_int: u32,
-    number_init_short => number_with_short: i16,
-    number_init_unsigned_short => number_with_unsigned_short: u16,
-    number_init_char => number_with_char: i8,
-    number_init_unsigned_char => number_with_unsigned_char: u8,
-    number_init_float => number_with_float: f32,
+unsafe extern "C" fn number_init_integer(receiver: Id, _sel: Sel, value: i64) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_integer(value) as Id
+}
+unsafe extern "C" fn number_init_double(receiver: Id, _sel: Sel, value: f64) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_double(value) as Id
+}
+unsafe extern "C" fn number_init_unsigned_long(receiver: Id, _sel: Sel, value: u64) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_integer(value as i64) as Id
+}
+unsafe extern "C" fn number_init_unsigned_int(receiver: Id, _sel: Sel, value: u32) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_integer(i64::from(value)) as Id
+}
+unsafe extern "C" fn number_init_short(receiver: Id, _sel: Sel, value: i16) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_int(i32::from(value)) as Id
+}
+unsafe extern "C" fn number_init_unsigned_short(receiver: Id, _sel: Sel, value: u16) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_int(i32::from(value)) as Id
+}
+unsafe extern "C" fn number_init_char(receiver: Id, _sel: Sel, value: i8) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_int(i32::from(value)) as Id
+}
+unsafe extern "C" fn number_init_unsigned_char(receiver: Id, _sel: Sel, value: u8) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_int(i32::from(value)) as Id
+}
+unsafe extern "C" fn number_init_float(receiver: Id, _sel: Sel, value: f32) -> Id {
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_number_double(f64::from(value)) as Id
+}
+unsafe extern "C" fn number_init_bool(receiver: Id, _sel: Sel, value: bool) -> Id {
+    objc::arc::release(receiver);
+    // The booleans are singletons; retain to satisfy init's +1 contract.
+    objc::arc::retain(collections::boolean(value) as Id)
 }
 
 unsafe extern "C" fn set_with_object(_class: Id, _sel: Sel, object: Id) -> Id {
@@ -2891,18 +2964,20 @@ unsafe extern "C" fn set_with_object(_class: Id, _sel: Sel, object: Id) -> Id {
         true => &[],
         false => &[object as CFTypeRef],
     };
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(collections::new_set(values, Policy::from_type_callbacks())) as Id }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    unsafe {
+        objc::api::autorelease_return(collections::new_set(values, Policy::from_type_callbacks()) as Id)
+    }
 }
 
 unsafe extern "C" fn empty_set(_class: Id, _sel: Sel) -> Id {
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(collections::new_set(&[], Policy::from_type_callbacks())) as Id }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    objc::api::autorelease_return(collections::new_set(&[], Policy::from_type_callbacks()) as Id)
 }
 
 unsafe extern "C" fn set_with_capacity(_class: Id, _sel: Sel, _capacity: usize) -> Id {
-    // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(collections::new_set(&[], Policy::from_type_callbacks())) as Id }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    objc::api::autorelease_return(collections::new_set(&[], Policy::from_type_callbacks()) as Id)
 }
 
 /// `-initWithCapacity:`, where the capacity is a hint this store has no use for.
@@ -2926,8 +3001,19 @@ unsafe extern "C" fn set_with_array(_class: Id, _sel: Sel, array: Id) -> Id {
     let values = unsafe { elements_of(array) }.unwrap_or_default();
     // SAFETY: the new set retains its elements.
     unsafe {
-        api::CFAutorelease(collections::new_set(&values, Policy::from_type_callbacks())) as Id
+        objc::api::autorelease_return(
+            collections::new_set(&values, Policy::from_type_callbacks()) as Id,
+        )
     }
+}
+
+fn make_set_with_objects_count(objects: *const Id, count: usize) -> CFTypeRef {
+    let values = match objects.is_null() || count == 0 {
+        true => &[][..],
+        // SAFETY: the caller says `objects` covers `count` entries.
+        false => unsafe { std::slice::from_raw_parts(objects as *const CFTypeRef, count) },
+    };
+    collections::new_set(values, Policy::from_type_callbacks())
 }
 
 /// `+setWithObjects:count:`, which the nil-terminated `+setWithObjects:` is
@@ -2938,41 +3024,39 @@ unsafe extern "C" fn set_with_objects_count(
     objects: *const Id,
     count: usize,
 ) -> Id {
-    let values = match objects.is_null() || count == 0 {
-        true => &[][..],
-        // SAFETY: the caller says `objects` covers `count` entries.
-        false => unsafe { std::slice::from_raw_parts(objects as *const CFTypeRef, count) },
-    };
-    // SAFETY: the new set retains its elements, keeping the first of equals.
-    unsafe { api::CFAutorelease(collections::new_set(values, Policy::from_type_callbacks())) as Id }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    objc::api::autorelease_return(make_set_with_objects_count(objects, count) as Id)
 }
 
 unsafe extern "C" fn set_init_with_objects_count(
     receiver: Id,
-    sel: Sel,
+    _sel: Sel,
     objects: *const Id,
     count: usize,
 ) -> Id {
     objc::arc::release(receiver);
-    // SAFETY: forwarded; the answer is autoreleased and the caller owns an init.
-    objc::arc::retain(unsafe { set_with_objects_count(receiver, sel, objects, count) })
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_set_with_objects_count(objects, count) as Id
 }
 
 /// `-initWithArray:` and `-initWithSet:`.
-unsafe extern "C" fn set_init_with_collection(receiver: Id, sel: Sel, other: Id) -> Id {
+unsafe extern "C" fn set_init_with_collection(receiver: Id, _sel: Sel, other: Id) -> Id {
     // SAFETY: a set or an array.
     let values = unsafe { members_of(other) };
-    // SAFETY: `values` is a live slice of `values.len()` objects.
-    unsafe {
-        set_init_with_objects_count(receiver, sel, values.as_ptr() as *const Id, values.len())
-    }
+    objc::arc::release(receiver);
+    // SAFETY: a fresh +1 object; init returns retained.
+    make_set_with_objects_count(values.as_ptr() as *const Id, values.len()) as Id
 }
 
-unsafe extern "C" fn set_with_collection(class: Id, sel: Sel, other: Id) -> Id {
+unsafe extern "C" fn set_with_collection(_class: Id, _sel: Sel, other: Id) -> Id {
     // SAFETY: a set or an array.
     let values = unsafe { members_of(other) };
-    // SAFETY: as above.
-    unsafe { set_with_objects_count(class, sel, values.as_ptr() as *const Id, values.len()) }
+    // SAFETY: a fresh object; hand off at the IMP boundary.
+    unsafe {
+        objc::api::autorelease_return(
+            make_set_with_objects_count(values.as_ptr() as *const Id, values.len()) as Id,
+        )
+    }
 }
 
 unsafe extern "C" fn set_count(receiver: Id, _sel: Sel) -> usize {

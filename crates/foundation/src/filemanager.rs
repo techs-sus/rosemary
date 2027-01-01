@@ -446,10 +446,8 @@ unsafe extern "C" fn get_relationship(
 
 /// A file URL for a directory, autoreleased.
 fn directory_url(path: &str) -> Id {
-    // SAFETY: a URL this call just made.
     let url = corefoundation::url::new_file_url(path, true);
-    // SAFETY: a URL this call just made.
-    unsafe { corefoundation::api::CFAutorelease(url) as Id }
+    objc::api::autorelease_return(url as Id)
 }
 
 /// `-URLsForDirectory:inDomains:`, the `NSURL` form of
@@ -473,7 +471,7 @@ unsafe extern "C" fn urls_for_directory(_receiver: Id, _sel: Sel, directory: u64
         unsafe { corefoundation::api::CFRelease(object) };
     }
     // SAFETY: a fresh array.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-URLForDirectory:inDomain:appropriateForURL:create:error:`
@@ -596,7 +594,7 @@ unsafe extern "C" fn contents_of_directory_at_url(
         unsafe { corefoundation::api::CFRelease(object) };
     }
     // SAFETY: a fresh array.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 unsafe extern "C" fn contents_of_directory(
@@ -625,7 +623,7 @@ unsafe extern "C" fn contents_of_directory(
         unsafe { corefoundation::api::CFRelease(object) };
     }
     // SAFETY: a fresh array.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-attributesOfItemAtPath:error:`, with the keys a program actually reads.
@@ -734,7 +732,7 @@ unsafe extern "C" fn attributes_of_item(_receiver: Id, _sel: Sel, path: Id, erro
     }
     objc::arc::pool_pop(pool);
     // SAFETY: a fresh dictionary.
-    unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// The `NSFileAttributeKey`s `-setAttributes:ofItemAtPath:error:` cannot apply
@@ -879,7 +877,7 @@ unsafe extern "C" fn mounted_volume_urls(_receiver: Id, _sel: Sel, _keys: Id, _o
     // SAFETY: the URL made above, which the array has retained.
     unsafe { corefoundation::api::CFRelease(root) };
     // SAFETY: a fresh array.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-setAttributes:ofItemAtPath:error:`
@@ -975,7 +973,7 @@ unsafe extern "C" fn attributes_of_file_system(
         }
     }
     // SAFETY: a fresh dictionary.
-    unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// Seconds since the Unix epoch, negative for a file dated before it.
@@ -1107,10 +1105,7 @@ unsafe extern "C" fn string_with_file_system_representation(
     }
     // SAFETY: the caller's `length` bytes, which is the contract of the method.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, length) };
-    // SAFETY: a fresh string.
-    unsafe {
-        corefoundation::api::CFAutorelease(corefoundation::string::from_bytes(bytes, false)) as Id
-    }
+    objc::api::autorelease_return(corefoundation::string::from_bytes(bytes, false) as Id)
 }
 
 /// `-fileSystemRepresentationWithPath:`, which is the path's own
@@ -1221,8 +1216,7 @@ unsafe extern "C" fn contents_at_path(_receiver: Id, _sel: Sel, path: Id) -> Id 
         return std::ptr::null_mut();
     };
     let data = corefoundation::collections::new_data(bytes);
-    // SAFETY: a fresh object.
-    unsafe { corefoundation::api::CFAutorelease(data) as Id }
+    objc::api::autorelease_return(data as Id)
 }
 
 /// `-contentsEqualAtPath:andPath:`: two files with the same bytes, or two
@@ -1499,7 +1493,7 @@ unsafe extern "C" fn directory_all_objects(receiver: Id, _sel: Sel) -> Id {
         unsafe { corefoundation::api::CFRelease(item) };
     }
     // SAFETY: a fresh object.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-skipDescendents`, and its later spelling `-skipDescendants`: do not
@@ -1532,7 +1526,7 @@ fn string_array(strings: &[String]) -> Id {
         unsafe { corefoundation::api::CFRelease(object) };
     }
     // SAFETY: a fresh array.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-subpathsOfDirectoryAtPath:error:`.

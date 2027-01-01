@@ -311,7 +311,7 @@ unsafe extern "C" fn append_string(receiver: Id, _sel: Sel, other: Id) -> Id {
     joined.extend_from_slice(&unsafe { bytes(other) });
     let s = corefoundation::string::from_bytes(&joined, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-stringByReplacingOccurrencesOfString:withString:`: a literal search, so
@@ -335,7 +335,7 @@ unsafe extern "C" fn replacing_occurrences(receiver: Id, _sel: Sel, target: Id, 
     out.extend_from_slice(rest);
     let s = corefoundation::string::from_bytes(&out, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 unsafe extern "C" fn description(receiver: Id, _sel: Sel) -> Id {
@@ -352,7 +352,7 @@ unsafe extern "C" fn string_with_utf8(_class: Id, _sel: Sel, cstr: *const c_char
     // SAFETY: a NUL-terminated string or null.
     unsafe {
         let s = api::CFStringCreateWithCString(std::ptr::null(), cstr, encoding::UTF8);
-        api::CFAutorelease(s) as Id
+        objc::api::autorelease_return(s as Id)
     }
 }
 
@@ -405,7 +405,7 @@ unsafe extern "C" fn string_with_characters(
         return std::ptr::null_mut();
     }
     // SAFETY: a fresh object this call owns.
-    unsafe { api::CFAutorelease(string) as Id }
+    objc::api::autorelease_return(string as Id)
 }
 
 /// `-initWithCharacters:length:`, which owns its answer as every `-init...`
@@ -453,7 +453,7 @@ unsafe extern "C" fn string_with_cstring_encoding(
 ) -> Id {
     unsafe {
         let s = api::CFStringCreateWithCString(std::ptr::null(), cstr, cf_encoding(ns));
-        api::CFAutorelease(s) as Id
+        objc::api::autorelease_return(s as Id)
     }
 }
 
@@ -568,7 +568,7 @@ unsafe fn read_file(path: &str, ns: usize, error: *mut Id) -> Id {
         return std::ptr::null_mut();
     }
     // SAFETY: a string this call just created.
-    unsafe { api::CFAutorelease(string as CFTypeRef) as Id }
+    objc::api::autorelease_return(string as Id)
 }
 
 /// `+stringWithFormat:`, which arrives already rendered.
@@ -642,7 +642,7 @@ unsafe extern "C" fn string_with_format(class: Id, _sel: Sel, format: Id) -> Id 
         false => corefoundation::string::from_bytes(&rendered, false),
     };
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 unsafe extern "C" fn init_with_format(receiver: Id, _sel: Sel, format: Id) -> Id {
@@ -667,7 +667,7 @@ unsafe extern "C" fn empty_string(_class: Id, _sel: Sel) -> Id {
     // SAFETY: a literal.
     unsafe {
         let s = api::CFStringCreateWithCString(std::ptr::null(), c"".as_ptr(), encoding::UTF8);
-        api::CFAutorelease(s) as Id
+        objc::api::autorelease_return(s as Id)
     }
 }
 
@@ -782,7 +782,7 @@ unsafe extern "C" fn data_using_encoding(receiver: Id, _sel: Sel, ns: usize) -> 
         Some(bytes) => {
             let data = corefoundation::collections::new_data(bytes);
             // SAFETY: a fresh object this function owns a reference to.
-            unsafe { api::CFAutorelease(data) as Id }
+            objc::api::autorelease_return(data as Id)
         }
         None => std::ptr::null_mut(),
     }
@@ -909,7 +909,7 @@ unsafe extern "C" fn appending_format(receiver: Id, _sel: Sel, format: Id) -> Id
     joined.extend_from_slice(&unescape_rendered(&unsafe { bytes(format) }));
     let s = corefoundation::string::from_bytes(&joined, false);
     // SAFETY: a fresh string.
-    unsafe { corefoundation::api::CFAutorelease(s as CFTypeRef) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 unsafe extern "C" fn set_string(receiver: Id, _sel: Sel, other: Id) {
@@ -920,12 +920,12 @@ unsafe extern "C" fn set_string(receiver: Id, _sel: Sel, other: Id) {
 
 unsafe extern "C" fn mutable_string(_class: Id, _sel: Sel) -> Id {
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(corefoundation::string::new_mutable()) as Id }
+    objc::api::autorelease_return(corefoundation::string::new_mutable() as Id)
 }
 
 unsafe extern "C" fn mutable_string_with_capacity(_class: Id, _sel: Sel, _capacity: usize) -> Id {
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(corefoundation::string::new_mutable()) as Id }
+    objc::api::autorelease_return(corefoundation::string::new_mutable() as Id)
 }
 
 unsafe extern "C" fn init_mutable(receiver: Id, _sel: Sel) -> Id {
@@ -1264,7 +1264,7 @@ fn slice(bytes: &[u8], from: usize, to: usize) -> Id {
     let (from, to) = (from.min(bytes.len()), to.min(bytes.len()));
     let s = corefoundation::string::from_bytes(&bytes[from.min(to)..to], false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 unsafe extern "C" fn removing_percent_encoding(receiver: Id, _sel: Sel) -> Id {
@@ -1428,7 +1428,7 @@ unsafe fn recased(receiver: Id, locale: Id, map: unsafe extern "C" fn(CFTypeRef,
     unsafe {
         let copy = api::CFStringCreateMutableCopy(std::ptr::null(), 0, receiver as CFTypeRef);
         map(copy, locale as CFTypeRef);
-        api::CFAutorelease(copy) as Id
+        objc::api::autorelease_return(copy as Id)
     }
 }
 
@@ -1448,7 +1448,7 @@ fn normalized(receiver: Id, form: api::NormalizationForm) -> Id {
     let text = String::from_utf8_lossy(&unsafe { bytes(receiver) }).into_owned();
     let s = corefoundation::string::from_bytes(api::normalize(&text, form).as_bytes(), false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 unsafe extern "C" fn precomposed_canonical(receiver: Id, _sel: Sel) -> Id {
@@ -1751,7 +1751,7 @@ unsafe extern "C" fn append_path_component(receiver: Id, _sel: Sel, component: I
     whole.extend_from_slice(&component);
     let s = corefoundation::string::from_bytes(&whole, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-componentsSeparatedByString:`.
@@ -1788,7 +1788,7 @@ unsafe extern "C" fn components_separated_by_string(receiver: Id, _sel: Sel, sep
         unsafe { api::CFRelease(piece) };
     }
     // SAFETY: a fresh array.
-    unsafe { api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// The components `-pathComponents` answers, as Apple splits them: a leading
@@ -1823,7 +1823,7 @@ unsafe extern "C" fn path_components(receiver: Id, _sel: Sel) -> Id {
         unsafe { api::CFRelease(piece) };
     }
     // SAFETY: a fresh array.
-    unsafe { api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// Join `components` as `+pathWithComponents:` does: a leading `/` component
@@ -1864,7 +1864,7 @@ unsafe extern "C" fn path_with_components(_class: Id, _sel: Sel, components: Id)
     };
     let s = corefoundation::string::from_bytes(&join_path_components(&parts), false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-stringsByAppendingPaths:`: the receiver with each path appended in turn.
@@ -1902,7 +1902,7 @@ unsafe extern "C" fn strings_by_appending_paths(receiver: Id, _sel: Sel, paths: 
         unsafe { api::CFRelease(piece) };
     }
     // SAFETY: a fresh array.
-    unsafe { api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-stringByAbbreviatingWithTildeInPath`: the home directory, as a whole
@@ -1922,7 +1922,7 @@ unsafe extern "C" fn abbreviate_tilde(receiver: Id, _sel: Sel) -> Id {
     };
     let s = corefoundation::string::from_bytes(&abbreviated, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-componentsSeparatedByCharactersInSet:`: split at every member, so two
@@ -1945,7 +1945,7 @@ unsafe extern "C" fn components_separated_by_characters(receiver: Id, _sel: Sel,
         unsafe { api::CFRelease(piece) };
     }
     // SAFETY: a fresh array.
-    unsafe { api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-stringByDeletingPathExtension`: everything up to the last dot in the last
@@ -1973,7 +1973,7 @@ unsafe extern "C" fn append_path_extension(receiver: Id, _sel: Sel, extension: I
     }
     let s = corefoundation::string::from_bytes(&whole, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-stringByExpandingTildeInPath`.
@@ -1995,7 +1995,7 @@ unsafe extern "C" fn expand_tilde(receiver: Id, _sel: Sel) -> Id {
     };
     let s = corefoundation::string::from_bytes(&expanded, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-stringByStandardizingPath`: the tilde expanded, `//` collapsed, `.` and
@@ -2035,7 +2035,7 @@ unsafe extern "C" fn standardize_path(receiver: Id, sel: Sel) -> Id {
     }
     let s = corefoundation::string::from_bytes(&out, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-fileSystemRepresentation`, which is `-UTF8String` on a filesystem whose
@@ -2059,7 +2059,7 @@ unsafe extern "C" fn string_with_string(_class: Id, _sel: Sel, other: Id) -> Id 
     let text = unsafe { bytes(other) };
     let s = corefoundation::string::from_bytes(&text, false);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 /// `-initWithString:`, which owns its answer as every `-init...` does;
@@ -2077,7 +2077,7 @@ unsafe extern "C" fn mutable_string_with_string(_class: Id, _sel: Sel, other: Id
     // SAFETY: a fresh mutable string.
     unsafe { corefoundation::string::set_bytes(s, &bytes) };
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 unsafe extern "C" fn init_mutable_with_string(receiver: Id, _sel: Sel, other: Id) -> Id {

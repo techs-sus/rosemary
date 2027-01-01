@@ -506,7 +506,7 @@ unsafe extern "C" fn data_with_json_object(
     }
     let data = corefoundation::collections::new_data(out);
     // SAFETY: a fresh object this function owns a reference to.
-    unsafe { corefoundation::api::CFAutorelease(data) as Id }
+    objc::api::autorelease_return(data as Id)
 }
 
 unsafe extern "C" fn json_object_with_data(
@@ -555,7 +555,7 @@ unsafe extern "C" fn json_object_with_data(
         return std::ptr::null_mut();
     }
     // SAFETY: a fresh object this function owns a reference to.
-    unsafe { corefoundation::api::CFAutorelease(object) as Id }
+    objc::api::autorelease_return(object as Id)
 }
 
 /// `object` as JSON text, fragments included, or why it cannot be.
@@ -579,7 +579,7 @@ pub fn from_text(text: &str) -> Result<Id, String> {
         return Err(format!("garbage after the document, at byte {}", reader.at));
     }
     // SAFETY: a fresh object this function owns a reference to.
-    Ok(unsafe { corefoundation::api::CFAutorelease(object) as Id })
+    Ok(objc::api::autorelease_return(object as Id))
 }
 
 unsafe extern "C" fn is_valid_json_object(_class: Id, _sel: Sel, object: Id) -> bool {
