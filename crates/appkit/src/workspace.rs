@@ -194,7 +194,7 @@ fn autoreleased_array(objects: &[Id]) -> Id {
         false,
     );
     // SAFETY: a fresh CFArray, toll-free bridged to NSArray.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 /// The `NSRunningApplication` for a running application: this process's own,

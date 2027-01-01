@@ -1423,6 +1423,16 @@ pub(crate) unsafe extern "C" fn pop_current_imp_ra_extern() -> usize {
     handoff::pop_imp_ra()
 }
 
+/// Push a guest return address for autorelease handoff during a bridged call.
+pub fn push_imp_ra(ra: usize) {
+    handoff::push_imp_ra(ra);
+}
+
+/// Pop the guest return address pushed by [`push_imp_ra`].
+pub fn pop_imp_ra() -> usize {
+    handoff::pop_imp_ra()
+}
+
 /// Autorelease `object` but participate in the ARC return-value handoff when
 /// the current IMP was entered from a guest call site that will claim it.
 /// Falls back to ordinary autorelease when no handoff applies.

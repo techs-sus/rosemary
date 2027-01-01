@@ -297,7 +297,7 @@ fn unit_slice(units: &[u16], from: usize, to: usize) -> Id {
     let (from, to) = (from.min(units.len()), to.min(units.len()));
     let s = corefoundation::string::from_utf16(&units[from.min(to)..to]);
     // SAFETY: a fresh object.
-    unsafe { api::CFAutorelease(s) as Id }
+    objc::api::autorelease_return(s as Id)
 }
 
 unsafe extern "C" fn character_at_index(receiver: Id, _sel: Sel, index: usize) -> u16 {

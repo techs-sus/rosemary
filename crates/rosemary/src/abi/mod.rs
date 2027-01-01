@@ -316,7 +316,16 @@ fn call_route(
     mem: &mut dyn GuestMemory,
     callbacks: &dyn Callbacks,
 ) -> Result<()> {
-    match route {
+    let pushes_ra = matches!(route, Route::Shim(_) | Route::Aggregate(_) | Route::Call(_));
+    let ra = if pushes_ra {
+        ctx.return_address(symbol, mem).ok().unwrap_or(0) as usize
+    } else {
+        0
+    };
+    if pushes_ra && ra != 0 {
+        objc::api::push_imp_ra(ra);
+    }
+    let result = match route {
         Route::Shim(shim) => shim.call(ctx, mem, callbacks),
         Route::Aggregate(abi) => {
             marshal::call_shapes(symbol, &abi.shapes, host, ctx, mem, &marshal::Verbatim)
@@ -335,7 +344,11 @@ fn call_route(
         Route::Unknown => Err(AbiError::NoSignature {
             symbol: symbol.to_string(),
         }),
+    };
+    if pushes_ra && ra != 0 {
+        objc::api::pop_imp_ra();
     }
+    result
 }
 
 /// How a guest function pointer becomes something the host can call.

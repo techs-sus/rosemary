@@ -100,11 +100,11 @@ unsafe extern "C" fn search_path(directory: u64, mask: u64, expand: u8) -> Id {
         unsafe { corefoundation::api::CFRelease(object) };
     }
     // SAFETY: a fresh array.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 unsafe extern "C" fn home_directory() -> Id {
-    crate::string::from_str(&crate::home_directory())
+    objc::api::autorelease_return(crate::string::from_str(&crate::home_directory()))
 }
 
 /// `NSString *NSHomeDirectoryForUser(NSString *userName)`: nil for a user
@@ -114,14 +114,23 @@ unsafe extern "C" fn home_directory_for_user(user: Id) -> Id {
         // SAFETY: no arguments.
         return unsafe { home_directory() };
     }
-    // SAFETY: a string object.
-    let Ok(name) = std::ffi::CString::new(unsafe { crate::string::bytes(user) }) else {
-        return std::ptr::null_mut();
-    };
-    match darwin::passwd::home(Some(&name)) {
-        Some(home) => objc::api::autorelease_return(crate::string::from_str(&home.to_string_lossy())),
-        None => std::ptr::null_mut(),
+    let wanted = unsafe { crate::string::bytes(user) };
+    let name = String::from_utf8_lossy(&wanted);
+    let name = name.trim_end_matches('\0');
+    if name.is_empty() {
+        return unsafe { home_directory() };
     }
+    let _mine = darwin::syscall::ScopedHostSyscallContext::new();
+    let c = match std::ffi::CString::new(name) {
+        Ok(c) => c,
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let pw = unsafe { libc::getpwnam(c.as_ptr()) };
+    if pw.is_null() {
+        return std::ptr::null_mut();
+    }
+    let dir = unsafe { std::ffi::CStr::from_ptr((*pw).pw_dir) };
+    objc::api::autorelease_return(crate::string::from_str(&dir.to_string_lossy()))
 }
 
 /// The `~/Library` subdirectories every Mac ships, created if this host has not
@@ -154,7 +163,7 @@ unsafe extern "C" fn temporary_directory() -> Id {
     // guest prefix does not contain.
     // TODO: make this read the guest's environ block incase they set TMPDIR
     // themselves
-    crate::string::from_str("/tmp/")
+    objc::api::autorelease_return(crate::string::from_str("/tmp/"))
 }
 
 exports::exports! {

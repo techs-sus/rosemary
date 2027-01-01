@@ -91,7 +91,7 @@ pub fn run_alert_panel(
     // guest's NSString button objects and can provide the full three-button UI.
     let host = dlsym(symbol);
     let Some(message) = escaped_string(&out) else {
-        ctx.rax = NS_ALERT_ALTERNATE_RETURN;
+        ctx.set_result(0, NS_ALERT_ALTERNATE_RETURN as u64);
         return Ok(());
     };
     let Some(host) = host else {

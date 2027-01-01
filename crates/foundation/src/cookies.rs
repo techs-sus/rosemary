@@ -494,7 +494,7 @@ unsafe extern "C" fn cookies_with_response_header_fields(
     );
     objc::arc::pool_pop(pool);
     // SAFETY: a fresh array this call owns.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 fn parse_set_cookie(header: &str, host: &str) -> Option<Cookie> {
@@ -712,7 +712,7 @@ unsafe extern "C" fn cookie_properties(receiver: Id, _sel: Sel) -> Id {
         }
     }
     // SAFETY: a fresh dictionary this call owns.
-    unsafe { corefoundation::api::CFAutorelease(dictionary) as Id }
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// `ROSEMARY_TRACE_COOKIES=1`: report each call and what it answered.
@@ -788,7 +788,7 @@ fn cookie_array(cookies: Vec<Cookie>) -> Id {
     );
     objc::arc::pool_pop(pool);
     // SAFETY: a fresh array this call owns.
-    unsafe { corefoundation::api::CFAutorelease(array) as Id }
+    objc::api::autorelease_return(array as Id)
 }
 
 unsafe extern "C" fn storage_cookies(_receiver: Id, _sel: Sel) -> Id {

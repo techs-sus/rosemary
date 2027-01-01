@@ -1873,9 +1873,7 @@ pub(crate) mod class {
     fn autoreleased(text: &str) -> Id {
         let string = crate::string::from_str(text);
         // SAFETY: a string this call just created.
-        unsafe {
-            corefoundation::api::CFAutorelease(string as corefoundation::base::CFTypeRef) as Id
-        }
+        objc::api::autorelease_return(string as Id)
     }
 
     /// An autoreleased `NSArray` of strings.
