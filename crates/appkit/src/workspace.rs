@@ -291,10 +291,7 @@ unsafe extern "C" fn running_bundle_url(receiver: Id, _sel: Sel) -> Id {
     match path {
         Some(path) if !path.is_empty() => {
             // SAFETY: a URL this call just made.
-            unsafe {
-                corefoundation::api::CFAutorelease(corefoundation::url::new_file_url(&path, true))
-                    as Id
-            }
+            objc::api::autorelease_return(corefoundation::url::new_file_url(&path, true) as Id)
         }
         _ => std::ptr::null_mut(),
     }
