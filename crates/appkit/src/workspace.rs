@@ -258,7 +258,7 @@ unsafe extern "C" fn current_application(_class: Id, _sel: Sel) -> Id {
 fn autoreleased(text: &str) -> Id {
     let string = foundation::string::from_str(text);
     // SAFETY: a fresh CFString, toll-free bridged to NSString.
-    unsafe { corefoundation::api::CFAutorelease(string as _) as Id }
+    objc::api::autorelease_return(string as Id)
 }
 
 /// `-processIdentifier`: this process, or one it launched.
