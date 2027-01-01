@@ -400,7 +400,7 @@ pub fn autorelease(object: Id) -> Id {
 }
 
 fn no_pool() {
-    // DIAGNOSTIC: count per thread and report at 1, 2, 4, 8...
+    // DIAGNOSTIC: count per thread and report unique stack sites.
     std::thread_local! {
         static COUNT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     }
@@ -410,16 +410,34 @@ fn no_pool() {
             count.get()
         })
         .unwrap_or(1);
-    if count.is_power_of_two() {
+
+    let backtrace = std::backtrace::Backtrace::force_capture();
+    let hash = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        backtrace.to_string().hash(&mut hasher);
+        hasher.finish()
+    };
+    static SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<u64>>> =
+        std::sync::OnceLock::new();
+    let first_seen = {
+        let mut seen = SEEN
+            .get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        seen.insert(hash)
+    };
+
+    if first_seen || count.is_power_of_two() {
         let thread = std::thread::current();
         eprintln!(
             "rosemary: objc: autorelease with no pool in place; leaking (thread {:?} {:?}, count {count})",
             thread.name(),
             thread.id()
         );
-        if count == 1 {
-            eprintln!("{}", std::backtrace::Backtrace::force_capture());
-        }
+    }
+    if first_seen {
+        eprintln!("{backtrace}");
     }
 }
 
