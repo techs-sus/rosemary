@@ -4,6 +4,34 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::object::Id;
 use crate::sel::Sel;
 
+/// After a Rust IMP returns, pop the guest RA stack and return to the real
+/// guest caller. msgSend replaces the guest RA on the stack with this address
+/// so the IMP can tail-return normally while we keep stack layout unchanged.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+unsafe extern "C" fn post_imp() {
+    core::arch::naked_asm!(
+        "push    rbp",
+        "mov     rbp, rsp",
+        "and     rsp, -16",
+        "sub     rsp, 64",
+        "mov     [rsp], rax",
+        "mov     [rsp + 8], rdx",
+        "movaps  [rsp + 16], xmm0",
+        "movaps  [rsp + 32], xmm1",
+        "call    {pop_ra}",
+        "mov     r11, rax",
+        "mov     rax, [rsp]",
+        "mov     rdx, [rsp + 8]",
+        "movaps  xmm0, [rsp + 16]",
+        "movaps  xmm1, [rsp + 32]",
+        "mov     rsp, rbp",
+        "pop     rbp",
+        "jmp     r11",
+        pop_ra = sym crate::api::pop_current_imp_ra_extern,
+    )
+}
+
 /// The `IMP` to jump to for `(receiver, sel)`, or the "unrecognised" trampoline.
 ///
 /// Called from [`msg_send`]'s prologue with the receiver, the selector, and
@@ -499,7 +527,7 @@ unsafe extern "C" fn msg_send() {
         "jne     8f",
         "mov     r11, rax",
         "pop     rax",
-        // Cache hit: record the guest return address for handoff, then tail-jump.
+        // Cache hit: push guest RA for handoff, call IMP, then pop.
         "push    rbp",
         "mov     rbp, rsp",
         "sub     rsp, 192",
@@ -520,8 +548,7 @@ unsafe extern "C" fn msg_send() {
         "mov     [rsp + 176], rax",
         "mov     [rsp + 184], r11",
         "mov     rdi, [rbp + 8]",
-        "call    {set_ra}",
-        "mov     r11, [rsp + 184]",
+        "call    {push_ra}",
         "movaps  xmm0, [rsp + 0]",
         "movaps  xmm1, [rsp + 16]",
         "movaps  xmm2, [rsp + 32]",
@@ -537,8 +564,12 @@ unsafe extern "C" fn msg_send() {
         "mov     r8,  [rsp + 160]",
         "mov     r9,  [rsp + 168]",
         "mov     rax, [rsp + 176]",
+        "mov     r10, [rsp + 184]",
+        "lea     r11, [rip + {post_imp}]",
         "add     rsp, 192",
         "pop     rbp",
+        "mov     [rsp], r11",
+        "mov     r11, r10",
         "jmp     r11",
         "8:",
         "pop     rax",
@@ -563,18 +594,9 @@ unsafe extern "C" fn msg_send() {
         "lea     rdx, [rsp + 128]",
         "call    {lookup}",
         "mov     r11, rax",
-        "movaps  xmm0, [rsp + 0]",
-        "movaps  xmm1, [rsp + 16]",
-        "movaps  xmm2, [rsp + 32]",
-        "movaps  xmm3, [rsp + 48]",
-        "movaps  xmm4, [rsp + 64]",
-        "movaps  xmm5, [rsp + 80]",
-        "movaps  xmm6, [rsp + 96]",
-        "movaps  xmm7, [rsp + 112]",
         "mov     [rsp + 184], r11",
         "mov     rdi, [rbp + 8]",
-        "call    {set_ra}",
-        "mov     r11, [rsp + 184]",
+        "call    {push_ra}",
         "movaps  xmm0, [rsp + 0]",
         "movaps  xmm1, [rsp + 16]",
         "movaps  xmm2, [rsp + 32]",
@@ -590,8 +612,12 @@ unsafe extern "C" fn msg_send() {
         "mov     r8,  [rsp + 160]",
         "mov     r9,  [rsp + 168]",
         "mov     rax, [rsp + 176]",
+        "mov     r10, [rsp + 184]",
+        "lea     r11, [rip + {post_imp}]",
         "add     rsp, 192",
         "pop     rbp",
+        "mov     [rsp], r11",
+        "mov     r11, r10",
         "jmp     r11",
         "9:",
         "xor     eax, eax",
@@ -600,7 +626,8 @@ unsafe extern "C" fn msg_send() {
         "xorps   xmm1, xmm1",
         "ret",
         lookup = sym lookup,
-        set_ra = sym crate::api::set_current_imp_ra_extern,
+        push_ra = sym crate::api::push_current_imp_ra_extern,
+        post_imp = sym post_imp,
         table = sym sends::TABLE,
         multiplier = const sends::MULTIPLIER as i64,
         shift = const 64 - sends::BITS,
@@ -647,8 +674,7 @@ unsafe extern "C" fn msg_send_stret() {
         "mov     r11, rax",
         "mov     [rsp + 184], r11",
         "mov     rdi, [rbp + 8]",
-        "call    {set_ra}",
-        "mov     r11, [rsp + 184]",
+        "call    {push_ra}",
         "movaps  xmm0, [rsp + 0]",
         "movaps  xmm1, [rsp + 16]",
         "movaps  xmm2, [rsp + 32]",
@@ -664,8 +690,12 @@ unsafe extern "C" fn msg_send_stret() {
         "mov     r8,  [rsp + 160]",
         "mov     r9,  [rsp + 168]",
         "mov     rax, [rsp + 176]",
+        "mov     r10, [rsp + 184]",
+        "lea     r11, [rip + {post_imp}]",
         "add     rsp, 192",
         "pop     rbp",
+        "mov     [rsp], r11",
+        "mov     r11, r10",
         "jmp     r11",
         // Messaging nil, where the only thing to hand back is the buffer address
         // a struct return owes its caller in `rax`. The buffer itself is left
@@ -676,7 +706,8 @@ unsafe extern "C" fn msg_send_stret() {
         "mov     rax, rdi",
         "ret",
         lookup = sym lookup_stret,
-        set_ra = sym crate::api::set_current_imp_ra_extern,
+        push_ra = sym crate::api::push_current_imp_ra_extern,
+        post_imp = sym post_imp,
     )
 }
 
@@ -828,6 +859,8 @@ macro_rules! super_trampoline {
                 "movi    d3, #0",
                 "ret",
                 lookup = sym $lookup,
+                push_ra = sym crate::api::push_current_imp_ra_extern,
+                post_imp = sym post_imp,
             )
         }
 
@@ -861,8 +894,7 @@ macro_rules! super_trampoline {
                 "mov     r11, rax",
                 "mov     [rsp + 184], r11",
                 "mov     rdi, [rbp + 8]",
-                "call    {set_ra}",
-                "mov     r11, [rsp + 184]",
+                "call    {push_ra}",
                 "movaps  xmm0, [rsp + 0]",
                 "movaps  xmm1, [rsp + 16]",
                 "movaps  xmm2, [rsp + 32]",
@@ -878,9 +910,12 @@ macro_rules! super_trampoline {
                 "mov     r8,  [rsp + 160]",
                 "mov     r9,  [rsp + 168]",
                 "mov     rax, [rsp + 176]",
+                "mov     r10, [rsp + 184]",
+                "lea     r11, [rip + {post_imp}]",
                 "add     rsp, 192",
                 "pop     rbp",
-                // As above: the callee is entered on the receiver.
+                "mov     [rsp], r11",
+                "mov     r11, r10",
                 "mov     rdi, [rdi]",
                 "jmp     r11",
                 "9:",
@@ -890,7 +925,8 @@ macro_rules! super_trampoline {
                 "xorps   xmm1, xmm1",
                 "ret",
                 lookup = sym $lookup,
-                set_ra = sym crate::api::set_current_imp_ra_extern,
+                push_ra = sym crate::api::push_current_imp_ra_extern,
+                post_imp = sym post_imp,
             )
         }
     };
@@ -938,8 +974,7 @@ macro_rules! super_stret_trampoline {
                 "mov     r11, rax",
                 "mov     [rsp + 184], r11",
                 "mov     rdi, [rbp + 8]",
-                "call    {set_ra}",
-                "mov     r11, [rsp + 184]",
+                "call    {push_ra}",
                 "movaps  xmm0, [rsp + 0]",
                 "movaps  xmm1, [rsp + 16]",
                 "movaps  xmm2, [rsp + 32]",
@@ -955,8 +990,12 @@ macro_rules! super_stret_trampoline {
                 "mov     r8,  [rsp + 160]",
                 "mov     r9,  [rsp + 168]",
                 "mov     rax, [rsp + 176]",
+                "mov     r10, [rsp + 184]",
+                "lea     r11, [rip + {post_imp}]",
                 "add     rsp, 192",
                 "pop     rbp",
+                "mov     [rsp], r11",
+                "mov     r11, r10",
                 "mov     rsi, [rsi]",
                 "jmp     r11",
                 // Messaging nil, as in `msg_send_stret`: the buffer is left
@@ -965,7 +1004,8 @@ macro_rules! super_stret_trampoline {
                 "mov     rax, rdi",
                 "ret",
                 lookup = sym $lookup,
-                set_ra = sym crate::api::set_current_imp_ra_extern,
+                push_ra = sym crate::api::push_current_imp_ra_extern,
+                post_imp = sym post_imp,
             )
         }
     };

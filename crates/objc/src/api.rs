@@ -1302,14 +1302,29 @@ mod handoff {
 
     thread_local! {
         static PENDING: Cell<usize> = const { Cell::new(0) };
-        /// Return address of the outermost guest msgSend that entered the
-        /// currently-running Rust IMP. Set by msgSend trampolines before tail-
-        /// jumping to the IMP; consumed by autorelease_return().
+        /// Return address of the guest msgSend that entered the currently
+        /// running Rust IMP. Set by msgSend trampolines; read by
+        /// autorelease_return(). A small stack keeps the outer RA across nested
+        /// msgSend dispatches from within a Rust IMP.
         static CURRENT_IMP_RA: Cell<usize> = const { Cell::new(0) };
+        static IMP_RA_STACK: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     pub(super) fn set_imp_ra(ra: usize) {
         CURRENT_IMP_RA.set(ra);
+    }
+
+    pub(super) fn push_imp_ra(ra: usize) {
+        let prev = CURRENT_IMP_RA.get();
+        IMP_RA_STACK.with(|s| s.borrow_mut().push(prev));
+        CURRENT_IMP_RA.set(ra);
+    }
+
+    pub(super) fn pop_imp_ra() -> usize {
+        let ra = CURRENT_IMP_RA.get();
+        let prev = IMP_RA_STACK.with(|s| s.borrow_mut().pop()).unwrap_or(0);
+        CURRENT_IMP_RA.set(prev);
+        ra
     }
 
     pub(super) fn current_imp_ra() -> usize {
@@ -1396,6 +1411,16 @@ mod handoff {
 /// `extern "C"` entry for msgSend trampolines.
 pub(crate) unsafe extern "C" fn set_current_imp_ra_extern(ra: usize) {
     handoff::set_imp_ra(ra);
+}
+
+/// Push guest RA before calling a Rust IMP (call-wrapper msgSend).
+pub(crate) unsafe extern "C" fn push_current_imp_ra_extern(ra: usize) {
+    handoff::push_imp_ra(ra);
+}
+
+/// Pop guest RA after a Rust IMP returns (call-wrapper msgSend).
+pub(crate) unsafe extern "C" fn pop_current_imp_ra_extern() -> usize {
+    handoff::pop_imp_ra()
 }
 
 /// Autorelease `object` but participate in the ARC return-value handoff when
