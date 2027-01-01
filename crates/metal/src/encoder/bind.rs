@@ -1,20 +1,18 @@
 use super::*;
 
-pub(crate) fn make_encoder(command_buffer: Id, kind: Kind) -> Id {
-    stats::count(Counter::Encoders);
-    if kind == Kind::Compute {
-        // Dispatches are not tracked by what they touch, so they wait for
-        // all the work before them. Blits wait copy by copy.
-        // SAFETY: an encoder is only made by a command buffer of this crate's.
-        unsafe { object::body::<CommandBuffer>(command_buffer) }.flush_hazards();
-    }
-    let (bound, set_cache, wanted, dynamic_offsets, descriptor_scratch, attachments) =
-        Encoder::scratch_fields(super::EncoderScratch::take());
-    // Owned +1 object; callers at IMP boundaries hand it off with
-    // `objc::api::autorelease_return`.
-    object::make_with(c"RosemaryMTLCommandEncoder", move || {
-        Encoder {
-            command_buffer: objc::arc::retain(command_buffer),
+impl Encoder {
+    pub(super) fn new(command_buffer: Id, kind: Kind) -> Box<Self> {
+        stats::count(Counter::Encoders);
+        if kind == Kind::Compute {
+            // Dispatches are not tracked by what they touch, so they wait for
+            // all the work before them. Blits wait copy by copy.
+            // SAFETY: the caller has this command buffer's recorder half.
+            unsafe { CommandBuffer::of(command_buffer) }.flush_hazards();
+        }
+        let (bound, set_cache, wanted, dynamic_offsets, descriptor_scratch, attachments) =
+            Encoder::scratch_fields(super::EncoderScratch::take());
+        Box::new(Encoder {
+            command_buffer,
             kind,
             concurrent: false,
             ordered: std::cell::Cell::new(Ordered::Not),
@@ -59,146 +57,136 @@ pub(crate) fn make_encoder(command_buffer: Id, kind: Kind) -> Id {
             vertex_buffers: [(vk::Buffer::null(), 0); SLOTS],
             index_buffer: (vk::Buffer::null(), 0, vk::IndexType::UINT16),
             descriptor_scratch,
-        }
-    })
+        })
+    }
 }
 
-/// `-[MTLCommandEncoder dealloc]`.
-///
-/// An encoder binds nothing of its own: the command buffer retains every
-/// resource bound through it, because that is the object whose recording still
-/// refers to them. What is left is the reference to that command buffer.
-pub(super) unsafe extern "C" fn encoder_dealloc(receiver: Id, _sel: Sel) {
-    // SAFETY: an encoder of this crate's.
-    let encoder = unsafe { object::body::<Encoder>(receiver) };
-    objc::arc::release(std::mem::replace(
-        &mut encoder.command_buffer,
-        std::ptr::null_mut(),
-    ));
-    encoder.give_back_scratch();
-    // SAFETY: the body was established by `object::make` and is not read again.
-    unsafe { std::ptr::drop_in_place(encoder as *mut Encoder) };
-    objc::arc::finalize(receiver);
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        self.give_back_scratch();
+    }
 }
 
 pub(super) fn bind_point_slot(bind_point: vk::PipelineBindPoint) -> usize {
     usize::from(bind_point == vk::PipelineBindPoint::GRAPHICS)
 }
 
-pub(super) unsafe extern "C" fn end_encoding(receiver: Id, _sel: Sel) {
-    // SAFETY: an encoder of this crate's.
-    let encoder = unsafe { object::body::<Encoder>(receiver) };
-    if encoder.sub_encoder {
-        // The pass belongs to the parallel encoder, which ends it; this
-        // encoder's recording is a secondary command buffer, closed here so
-        // the parallel encoder only has to execute it.
+impl Encoder {
+    /// `-endEncoding`.
+    pub(super) fn end(&mut self) {
+        let encoder = self;
+        if encoder.sub_encoder {
+            // The pass belongs to the parallel encoder, which ends it; this
+            // encoder's recording is a secondary command buffer, closed here so
+            // the parallel encoder only has to execute it.
+            if encoder.in_render_pass {
+                encoder.in_render_pass = false;
+                close_secondary(encoder.command());
+            }
+            return;
+        }
+        let mut recorded = true;
         if encoder.in_render_pass {
+            let command = encoder.command();
+            command
+                .occlusion
+                .end(&command.gpu.device, command.command_buffer);
+            if encoder.lazy.is_some() {
+                recorded = encoder.end_lazy_pass();
+            } else {
+                // A pass began when the encoder was made.
+                end_pass(command.gpu, command.command_buffer);
+            }
             encoder.in_render_pass = false;
-            close_secondary(encoder.command());
-        }
-        return;
-    }
-    let mut recorded = true;
-    if encoder.in_render_pass {
-        let command = encoder.command();
-        command
-            .occlusion
-            .end(&command.gpu.device, command.command_buffer);
-        if encoder.lazy.is_some() {
-            recorded = encoder.end_lazy_pass();
-        } else {
-            // A pass began when the encoder was made.
-            end_pass(command.gpu, command.command_buffer);
-        }
-        encoder.in_render_pass = false;
-        visibility::resolve(encoder);
-        let mut bridges = std::mem::take(&mut encoder.pending_depth_stencil_bridges);
-        let copies = std::mem::take(&mut encoder.pending_copies);
-        if !bridges.is_empty() || !copies.is_empty() {
-            // The copies read what the pass just drew.
-            for &(image, aspect) in &encoder.attachments {
-                command
-                    .hazards
-                    .note_written(image, aspect, ATTACHMENT_WRITES);
+            visibility::resolve(encoder);
+            let mut bridges = std::mem::take(&mut encoder.pending_depth_stencil_bridges);
+            let copies = std::mem::take(&mut encoder.pending_copies);
+            if !bridges.is_empty() || !copies.is_empty() {
+                // The copies read what the pass just drew.
+                for &(image, aspect) in &encoder.attachments {
+                    command
+                        .hazards
+                        .note_written(image, aspect, ATTACHMENT_WRITES);
+                }
+                command.flush_hazards();
             }
-            command.flush_hazards();
-        }
-        for bridge in &mut bridges {
-            if let Err(reason) = record_depth_stencil_bridge(command, bridge, false) {
-                gpu::trace(format!("depth/stencil bridge store failed: {reason}"));
-                continue;
+            for bridge in &mut bridges {
+                if let Err(reason) = record_depth_stencil_bridge(command, bridge, false) {
+                    gpu::trace(format!("depth/stencil bridge store failed: {reason}"));
+                    continue;
+                }
+                command.hazards.note_written(
+                    bridge.original,
+                    bridge.aspect,
+                    vk::AccessFlags::TRANSFER_WRITE,
+                );
             }
-            command.hazards.note_written(
-                bridge.original,
-                bridge.aspect,
-                vk::AccessFlags::TRANSFER_WRITE,
-            );
-        }
-        for copy in copies {
-            let source = vk::ImageSubresourceLayers {
-                aspect_mask: copy.aspect,
-                mip_level: copy.source_level,
-                base_array_layer: copy.source_slice,
-                layer_count: 1,
-            };
-            let destination = vk::ImageSubresourceLayers {
-                aspect_mask: copy.aspect,
-                mip_level: copy.destination_level,
-                base_array_layer: copy.destination_slice,
-                layer_count: 1,
-            };
-            let extent = vk::Extent3D {
-                width: copy.width,
-                height: copy.height,
-                depth: 1,
-            };
-            let region = vk::ImageCopy::default()
-                .src_subresource(source)
-                .dst_subresource(destination)
-                .extent(extent);
-            // SAFETY: recording into this command buffer, outside the pass.
-            unsafe {
-                command.gpu.device.cmd_copy_image(
-                    command.command_buffer,
-                    copy.source,
-                    vk::ImageLayout::GENERAL,
-                    copy.destination,
-                    vk::ImageLayout::GENERAL,
-                    &[region],
-                )
-            };
-        }
-        // Captures write buffers.
-        encoder.writes_elsewhere |= encoder.capture_pass.is_some();
-        let targets = std::mem::take(&mut encoder.capture_targets);
-        if let Some(pass) = encoder.capture_pass.take() {
-            for target in &targets {
-                if let Some(capture) = crate::capture::record(
-                    command.gpu,
-                    command.command_buffer,
-                    pass,
-                    "post",
-                    target,
-                ) {
-                    command.captures.push(capture);
+            for copy in copies {
+                let source = vk::ImageSubresourceLayers {
+                    aspect_mask: copy.aspect,
+                    mip_level: copy.source_level,
+                    base_array_layer: copy.source_slice,
+                    layer_count: 1,
+                };
+                let destination = vk::ImageSubresourceLayers {
+                    aspect_mask: copy.aspect,
+                    mip_level: copy.destination_level,
+                    base_array_layer: copy.destination_slice,
+                    layer_count: 1,
+                };
+                let extent = vk::Extent3D {
+                    width: copy.width,
+                    height: copy.height,
+                    depth: 1,
+                };
+                let region = vk::ImageCopy::default()
+                    .src_subresource(source)
+                    .dst_subresource(destination)
+                    .extent(extent);
+                // SAFETY: recording into this command buffer, outside the pass.
+                unsafe {
+                    command.gpu.device.cmd_copy_image(
+                        command.command_buffer,
+                        copy.source,
+                        vk::ImageLayout::GENERAL,
+                        copy.destination,
+                        vk::ImageLayout::GENERAL,
+                        &[region],
+                    )
+                };
+            }
+            // Captures write buffers.
+            encoder.writes_elsewhere |= encoder.capture_pass.is_some();
+            let targets = std::mem::take(&mut encoder.capture_targets);
+            if let Some(pass) = encoder.capture_pass.take() {
+                for target in &targets {
+                    if let Some(capture) = crate::capture::record(
+                        command.gpu,
+                        command.command_buffer,
+                        pass,
+                        "post",
+                        target,
+                    ) {
+                        command.captures.push(capture);
+                    }
                 }
             }
         }
-    }
-    if encoder.lazy.is_some() && !encoder.writes_elsewhere {
-        if recorded {
-            encoder.leave_pending();
+        if encoder.lazy.is_some() && !encoder.writes_elsewhere {
+            if recorded {
+                encoder.leave_pending();
+            }
+            encoder.lazy = None;
+            return;
+        }
+        if encoder.kind == Kind::Blit && !encoder.writes_elsewhere {
+            encoder.leave_copies_pending();
+            return;
         }
         encoder.lazy = None;
-        return;
-    }
-    if encoder.kind == Kind::Blit && !encoder.writes_elsewhere {
-        encoder.leave_copies_pending();
-        return;
-    }
-    encoder.lazy = None;
-    if recorded {
-        encoder.barrier();
+        if recorded {
+            encoder.barrier();
+        }
     }
 }
 
@@ -230,8 +218,9 @@ fn unbound(binding: &metal_translate::ResourceBinding, what: &str, represented: 
 
 impl Encoder {
     pub(super) fn command<'a>(&self) -> &'a mut CommandBuffer {
-        // SAFETY: the encoder holds the command buffer which made it.
-        unsafe { object::body::<CommandBuffer>(self.command_buffer) }
+        // SAFETY: whoever runs an encoder has its command buffer's recorder
+        // half, and the command buffer outlives it.
+        unsafe { CommandBuffer::of(self.command_buffer) }
     }
 
     /// Record one draw or dispatch, timed under `ROSEMARY_METAL_PROFILE`.
@@ -243,10 +232,10 @@ impl Encoder {
         };
         let label = match self.kind {
             // SAFETY: only pipeline states of this crate's are ever bound.
-            Kind::Render => unsafe { object::body::<RenderPipeline>(self.render_pipeline) }
+            Kind::Render => unsafe { object::body_ref::<RenderPipeline>(self.render_pipeline) }
                 .profile_label
                 .as_ref(),
-            Kind::Compute => unsafe { object::body::<ComputePipeline>(self.compute_pipeline) }
+            Kind::Compute => unsafe { object::body_ref::<ComputePipeline>(self.compute_pipeline) }
                 .profile_label
                 .as_ref(),
             Kind::Blit => None,
@@ -606,7 +595,7 @@ impl Encoder {
                         (null_sampler.as_raw(), 0, 0)
                     } else {
                         // SAFETY: only a sampler state of this crate's is bound.
-                        let sampler = unsafe { object::body::<SamplerState>(bound) };
+                        let sampler = unsafe { object::body_ref::<SamplerState>(bound) };
                         use vk::Handle;
                         (sampler.sampler.as_raw(), 0, 0)
                     }
@@ -1000,7 +989,7 @@ impl Encoder {
             DepthStencilState::default()
         } else {
             // SAFETY: only a depth/stencil state of this crate's is bound.
-            *unsafe { object::body::<DepthStencilState>(self.depth_state) }
+            *unsafe { object::body_ref::<DepthStencilState>(self.depth_state) }
         };
         let key = RenderVariantKey {
             topology: primitive,
@@ -1045,7 +1034,7 @@ impl Encoder {
             return None;
         }
         // SAFETY: only a render pipeline state of this crate's is ever bound.
-        let state = unsafe { object::body::<RenderPipeline>(self.render_pipeline) };
+        let state = unsafe { object::body_ref::<RenderPipeline>(self.render_pipeline) };
         self.writes_elsewhere |= state.writes_resources;
         if !state.supports_base_instance(base_instance) {
             gpu::trace_once(

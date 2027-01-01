@@ -30,6 +30,7 @@ mod half_fallback;
 mod nonshared_events;
 mod pipeline_buffers;
 mod queue_order;
+mod recorder;
 mod short_fallback;
 mod source_constants;
 mod surfaces;
@@ -2219,6 +2220,31 @@ fn a_shared_event_notification_runs_on_its_listener() {
     }
 }
 
+/// The driver frees what the worker waits in as the process exits.
+#[test]
+fn exit_brings_the_shared_event_worker_out_of_the_driver() {
+    isolate_metal_fixture!();
+    let Some(device) = gpu_device() else {
+        return;
+    };
+    let block = GlobalBlock::new(record_event_notification as *const std::ffi::c_void);
+    // SAFETY: live Metal objects and a global notification block.
+    unsafe {
+        let event = send(device, "newSharedEvent");
+        let listener = send(
+            objc::class::ptr(objc::class::lookup(c"MTLSharedEventListener").unwrap()) as Id,
+            "new",
+        );
+        let (notify, sel) = method::<unsafe extern "C" fn(Id, Sel, Id, u64, Id)>(
+            event,
+            "notifyListener:atValue:block:",
+        );
+        // Never signalled, so the worker is left waiting for it.
+        notify(event, sel, listener, 7, block.id());
+        assert!(crate::event::stop_workers_for_test());
+    }
+}
+
 #[test]
 fn shared_event_notifications_are_watched_per_device() {
     isolate_metal_fixture!();
@@ -4023,7 +4049,9 @@ impl SamplingDraw {
     }
 }
 
-fn recorded_barriers() -> u64 {
+/// Barriers recorded by the calls made on `command` and before them.
+fn recorded_barriers(command: Id) -> u64 {
+    encoder::settle_for_test(command);
     encoder::TEST_RECORDED_BARRIERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -4093,14 +4121,14 @@ fn passes_sharing_nothing_record_no_barrier_between_them() {
     // SAFETY: objects this test made, sent the selectors they implement.
     unsafe {
         let command = send(fixture.queue, "commandBuffer");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         for (target, source) in [(first, blue), (second, red)] {
             let pass = render_encoder(command, single_target_pass(target, LOAD_DONT_CARE, BLUE));
             fixture.prepare(pass, source);
             draw(pass, 3);
             send_void(pass, "endEncoding");
         }
-        assert_eq!(recorded_barriers() - before, 0);
+        assert_eq!(recorded_barriers(command) - before, 0);
         let pixels = fixture.read(command, &[first, second]);
         assert_all(&pixels[0], BLUE_PIXEL, "first pass");
         assert_all(&pixels[1], RED_PIXEL, "second pass");
@@ -4134,14 +4162,14 @@ fn check_split_pass_sees_earlier_pass(device: Id) {
         let command = send(fixture.queue, "commandBuffer");
         let clear = render_encoder(command, single_target_pass(drawn, LOAD_CLEAR, BLUE));
         send_void(clear, "endEncoding");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         let pass = render_encoder(command, single_target_pass(target, LOAD_DONT_CARE, RED));
         fixture.prepare(pass, red);
         draw(pass, 3);
         fixture.bind(pass, drawn);
         draw(pass, 3);
         send_void(pass, "endEncoding");
-        assert_eq!(recorded_barriers() - before, 1, "one split");
+        assert_eq!(recorded_barriers(command) - before, 1, "one split");
         let pixels = fixture.read(command, &[target]);
         assert_all(&pixels[0], BLUE_PIXEL, "the draw after the split");
     }
@@ -4165,10 +4193,10 @@ fn a_pass_overwriting_a_texture_waits_for_the_pass_which_sampled_it() {
         fixture.prepare(pass, sampled);
         draw(pass, 3);
         send_void(pass, "endEncoding");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         let clear = render_encoder(command, single_target_pass(sampled, LOAD_CLEAR, RED));
         send_void(clear, "endEncoding");
-        assert_eq!(recorded_barriers() - before, 1);
+        assert_eq!(recorded_barriers(command) - before, 1);
         let pixels = fixture.read(command, &[target, sampled]);
         assert_all(&pixels[0], BLUE_PIXEL, "what the first pass sampled");
         assert_all(&pixels[1], RED_PIXEL, "the overwritten texture");
@@ -4194,11 +4222,15 @@ fn a_copy_reading_what_an_earlier_copy_wrote_waits_for_it() {
         let queue = new_command_queue(device, std::ptr::null());
         let command = send(queue, "commandBuffer");
         let blit = send(command, "blitCommandEncoder");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         copy_buffer(blit, source, middle, 16);
-        assert_eq!(recorded_barriers() - before, 0, "the first copy");
+        assert_eq!(recorded_barriers(command) - before, 0, "the first copy");
         copy_buffer(blit, middle, last, 16);
-        assert_eq!(recorded_barriers() - before, 1, "the copy reading it");
+        assert_eq!(
+            recorded_barriers(command) - before,
+            1,
+            "the copy reading it"
+        );
         send_void(blit, "endEncoding");
         send_void(command, "commit");
         send_void(command, "waitUntilCompleted");
@@ -4227,10 +4259,10 @@ fn copies_touching_different_ranges_record_no_barrier_between_them() {
         let queue = new_command_queue(device, std::ptr::null());
         let command = send(queue, "commandBuffer");
         let blit = send(command, "blitCommandEncoder");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         copy_buffer_range(blit, source, 0, destination, 0, 16);
         copy_buffer_range(blit, source, 16, destination, 16, 16);
-        assert_eq!(recorded_barriers() - before, 0);
+        assert_eq!(recorded_barriers(command) - before, 0);
         send_void(blit, "endEncoding");
         send_void(command, "commit");
         send_void(command, "waitUntilCompleted");
@@ -4275,20 +4307,20 @@ fn a_copy_nothing_earlier_touched_waits_until_the_next_pass() {
         fixture.prepare(pass, blue);
         draw(pass, 3);
         send_void(pass, "endEncoding");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         let blit = send(command, "blitCommandEncoder");
         copy_buffer_to_texture(blit, red, uploaded, HAZARD_SIZE);
         send_void(blit, "endEncoding");
-        assert_eq!(recorded_barriers() - before, 0, "the copy");
+        assert_eq!(recorded_barriers(command) - before, 0, "the copy");
         let pass = render_encoder(command, single_target_pass(target, LOAD_DONT_CARE, BLUE));
         fixture.prepare(pass, blue);
         draw(pass, 3);
-        assert_eq!(recorded_barriers() - before, 1, "the pass beginning");
+        assert_eq!(recorded_barriers(command) - before, 1, "the pass beginning");
         fixture.bind(pass, uploaded);
         draw(pass, 3);
         send_void(pass, "endEncoding");
         assert_eq!(
-            recorded_barriers() - before,
+            recorded_barriers(command) - before,
             1,
             "the pass sampling the copy"
         );
@@ -4317,11 +4349,11 @@ fn a_copy_over_a_texture_waits_for_the_pass_which_sampled_it() {
         fixture.prepare(pass, sampled);
         draw(pass, 3);
         send_void(pass, "endEncoding");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         let blit = send(command, "blitCommandEncoder");
         copy_buffer_to_texture(blit, red, sampled, HAZARD_SIZE);
         send_void(blit, "endEncoding");
-        assert_eq!(recorded_barriers() - before, 1);
+        assert_eq!(recorded_barriers(command) - before, 1);
         let pixels = fixture.read(command, &[target, sampled]);
         assert_all(&pixels[0], BLUE_PIXEL, "what the pass sampled");
         assert_all(&pixels[1], RED_PIXEL, "the copied texture");
@@ -4344,12 +4376,12 @@ fn a_pass_drawing_over_an_earlier_passes_attachment_lands_after_it() {
         let command = send(fixture.queue, "commandBuffer");
         let clear = render_encoder(command, single_target_pass(target, LOAD_CLEAR, BLUE));
         send_void(clear, "endEncoding");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         let pass = render_encoder(command, single_target_pass(target, LOAD_LOAD, BLUE));
         fixture.prepare(pass, red);
         draw(pass, 3);
         send_void(pass, "endEncoding");
-        assert_eq!(recorded_barriers() - before, 1);
+        assert_eq!(recorded_barriers(command) - before, 1);
         let pixels = fixture.read(command, &[target]);
         assert_all(&pixels[0], RED_PIXEL, "the later pass");
     }
@@ -4368,10 +4400,10 @@ fn a_pass_which_loads_and_draws_nothing_leaves_its_attachment_alone() {
     // SAFETY: objects this test made, sent the selectors they implement.
     unsafe {
         let command = send(fixture.queue, "commandBuffer");
-        let before = recorded_barriers();
+        let before = recorded_barriers(command);
         let pass = render_encoder(command, single_target_pass(target, LOAD_LOAD, RED));
         send_void(pass, "endEncoding");
-        assert_eq!(recorded_barriers() - before, 0);
+        assert_eq!(recorded_barriers(command) - before, 0);
         let pixels = fixture.read(command, &[target]);
         assert_all(&pixels[0], BLUE_PIXEL, "the loaded attachment");
     }
@@ -5683,8 +5715,7 @@ fn compute_encoders_order_subsequent_dispatches() {
                 let encoder = make(command, sel, kind);
                 send_with_object(encoder, "setComputePipelineState:", pipeline);
                 set_buffer_at(encoder, buffer, 0, 0);
-                let before =
-                    encoder::TEST_RECORDED_BARRIERS.load(std::sync::atomic::Ordering::Relaxed);
+                let before = recorded_barriers(command);
                 for index in 0..dispatches_per_encoder {
                     dispatch(encoder, 1);
                     if barrier_after_each
@@ -5694,9 +5725,7 @@ fn compute_encoders_order_subsequent_dispatches() {
                     }
                 }
                 send_void(encoder, "endEncoding");
-                let recorded = encoder::TEST_RECORDED_BARRIERS
-                    .load(std::sync::atomic::Ordering::Relaxed)
-                    - before;
+                let recorded = recorded_barriers(command) - before;
                 let expected = u64::from(dispatches_per_encoder.max(1));
                 assert_eq!(
                     recorded, expected,
@@ -5746,11 +5775,10 @@ fn generating_mipmaps_waits_only_between_levels() {
         let queue = new_command_queue(device, std::ptr::null());
         let command = send(queue, "commandBuffer");
         let blit = send(command, "blitCommandEncoder");
-        let before = encoder::TEST_RECORDED_BARRIERS.load(std::sync::atomic::Ordering::Relaxed);
+        let before = recorded_barriers(command);
         send_with_object(blit, "generateMipmapsForTexture:", texture);
         send_void(blit, "endEncoding");
-        let recorded =
-            encoder::TEST_RECORDED_BARRIERS.load(std::sync::atomic::Ordering::Relaxed) - before;
+        let recorded = recorded_barriers(command) - before;
         assert_eq!(recorded, LEVELS - 2);
         send_void(command, "commit");
         send_void(command, "waitUntilCompleted");
@@ -6079,6 +6107,46 @@ fn a_managed_buffer_carries_modified_ranges_between_its_copies() {
         send_void(command, "commit");
         send_void(command, "waitUntilCompleted");
         assert_eq!(words_of(managed), [9, 9, 9, 9]);
+
+        for buffer in [managed, shared] {
+            objc::arc::release(buffer);
+        }
+    }
+}
+
+/// What the device wrote between two ranges the CPU modified is not named by
+/// either `-didModifyRange:`, so the device's copy keeps it.
+#[test]
+fn separately_modified_ranges_leave_what_the_device_wrote_between_them() {
+    isolate_metal_fixture!();
+    let Some(device) = gpu_device_without_unified_memory() else {
+        return;
+    };
+    // SAFETY: objects this test made, sent the selectors they implement.
+    unsafe {
+        let managed = new_buffer(device, std::ptr::null(), 16, MANAGED);
+        let shared = new_buffer(device, std::ptr::null(), 16, 0);
+        let queue = new_command_queue(device, std::ptr::null());
+        let copy = |from: Id, to: Id| {
+            let command = send(queue, "commandBuffer");
+            let blit = send(command, "blitCommandEncoder");
+            copy_buffer(blit, from, to, 16);
+            send_void(blit, "endEncoding");
+            send_void(command, "commit");
+            send_void(command, "waitUntilCompleted");
+        };
+        let words_of = |buffer: Id| {
+            let contents = object::body::<resource::Buffer>(buffer).inner.contents as *mut u32;
+            std::slice::from_raw_parts_mut(contents, 4)
+        };
+        words_of(shared).copy_from_slice(&[9, 9, 9, 9]);
+        copy(shared, managed);
+
+        words_of(managed).copy_from_slice(&[1, 2, 3, 4]);
+        did_modify_range(managed, 0, 4);
+        did_modify_range(managed, 12, 4);
+        copy(managed, shared);
+        assert_eq!(words_of(shared), [1, 9, 9, 4]);
 
         for buffer in [managed, shared] {
             objc::arc::release(buffer);

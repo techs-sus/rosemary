@@ -1195,6 +1195,7 @@ pub(crate) fn pointer_button(id: u32, button: u8, down: bool, clicks: u8, x: f32
                 && pressed == part
             {
                 match part {
+                    Part::Close if crate::application::blocked_by_modal(window) => {}
                     Part::Close => send(window, "performClose:"),
                     Part::Minimize => send(window, "performMiniaturize:"),
                     // A full-screen window's green button leaves full screen.
@@ -1449,9 +1450,10 @@ fn step_reveal() {
                 let flags = sdl3::video::flags::POPUP_MENU
                     | sdl3::video::flags::NOT_FOCUSABLE
                     | sdl3::video::flags::HIGH_PIXEL_DENSITY;
-                let Some(popup) =
-                    sdl3::video::create_popup_window(sdl, 0, 0, width, visible, flags)
-                else {
+                // Unconstrained: the window covers any panel at the top edge.
+                let Some(popup) = sdl3::video::create_unconstrained_popup_window(
+                    sdl, 0, 0, width, visible, flags,
+                ) else {
                     crate::window::trace(format_args!(
                         "the full-screen reveal could not be made: {}",
                         sdl3::error()

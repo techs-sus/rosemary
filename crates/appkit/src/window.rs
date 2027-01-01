@@ -70,6 +70,8 @@ pub struct Window {
     /// panel *is* one of these - and one word costs less than a side table
     /// keyed by address.
     becomes_key_only_if_needed: usize,
+    /// `NSPanel`'s `-worksWhenModal`, kept here for the same reason.
+    works_when_modal: usize,
     /// `-setAlphaValue:`, with [`Window::alpha_set`] saying whether it was ever
     /// given one - a fresh window is fully opaque, and zero is a legal alpha, so
     /// the field cannot carry its own default.
@@ -89,10 +91,11 @@ pub struct Window {
     /// request, so what a guest asked for is not readable back from the window
     /// system - and it is what a window remade as a popup has to be placed at.
     requested: NSRect,
-    /// Nonzero from a `-setFrame:` until SDL reports the window's new size.
+    /// When a `-setFrame:` asked for a size SDL has yet to report, as
+    /// `media_time`, or zero.
     /// SDL answers the old size in between, and AppKit's frame and content
     /// view already have the new one: a program reads them back at once.
-    size_pending: usize,
+    size_pending: f64,
     /// `-setTitlebarAppearsTransparent:`.
     titlebar_transparent: usize,
     /// `-setOpaque:`, stored inverted so that zero is AppKit's `YES`.
@@ -1549,7 +1552,7 @@ fn set_fullscreen_frame(object: Id, rect: NSRect) {
     let window = window_of(object);
     window.fullscreen_frame = rect;
     window.requested = rect;
-    window.size_pending = 0;
+    window.size_pending = 0.0;
     trace!("{object:p} fullscreen logical frame {rect:?}; host {host:?}");
     // Refresh the backing even when SDL's physical fullscreen extent stays
     // unchanged; background and view clips may have changed in place.
@@ -1641,7 +1644,34 @@ pub(crate) fn fit_content_view(object: Id) {
 /// SDL has reported the window's size, so it is the one to answer with again.
 pub(crate) fn size_settled(object: Id) {
     if !object.is_null() {
-        window_of(object).size_pending = 0;
+        window_of(object).size_pending = 0.0;
+    }
+}
+
+/// How long a host may take to report a size it was asked for, in seconds. A
+/// later report still applies.
+const SIZE_REPORT_LIMIT: f64 = 0.1;
+
+/// Report the size a window really has where the host did not take the one
+/// asked for. A tiling compositor refuses without an event, and the content
+/// view would keep the refused size until the user resized the window.
+pub(crate) fn settle_refused_size() {
+    let now = darwin::mach::media_time();
+    // One a turn: the notification may close any window.
+    let Some(object) = all().into_iter().find(|object| {
+        let asked = window_of(*object).size_pending;
+        asked != 0.0 && now - asked >= SIZE_REPORT_LIMIT
+    }) else {
+        return;
+    };
+    size_settled(object);
+    let sdl = window_of(object).sdl;
+    if let Some((width, height)) = sdl3::video::window_size(sdl) {
+        crate::event::deliver(sdl3::video::Event::WindowResized {
+            window: sdl3::video::window_id(sdl),
+            width,
+            height,
+        });
     }
 }
 
@@ -2111,7 +2141,7 @@ unsafe extern "C" fn frame(receiver: Id, _sel: Sel) -> NSRect {
     if window.sdl.is_null() {
         return NSRect::default();
     }
-    let (w, h) = match window.size_pending != 0 {
+    let (w, h) = match window.size_pending != 0.0 {
         true => {
             let (_, _, w, h) = crate::geometry::rect_to_sdl(window.requested);
             (w, h)
@@ -2428,15 +2458,37 @@ unsafe extern "C" fn frame_rect_for_content_style(
     frame_for_content(rect, inset_in_frame(receiver, style_mask, false))
 }
 
+fn is_maximized(sdl: sdl3::Window) -> bool {
+    !sdl.is_null() && sdl3::video::window_flags(sdl) & sdl3::video::flags::MAXIMIZED != 0
+}
+
 unsafe extern "C" fn set_frame(receiver: Id, _sel: Sel, rect: NSRect) {
     if is_fullscreen(window_of(receiver).sdl) {
         set_fullscreen_frame(receiver, rect);
         return;
     }
-    let rect = host_for_frame(receiver, rect);
+    set_host_frame(receiver, host_for_frame(receiver, rect));
+}
+
+fn set_host_frame(receiver: Id, rect: NSRect) {
+    let sdl = window_of(receiver).sdl;
+    if is_maximized(sdl) {
+        size_settled(receiver);
+        // A visible frame can include panels outside the drawable. Only a
+        // smaller request leaves zoom, and SDL ignores sizes until restored.
+        if let Some((width, height)) = sdl3::video::window_size(sdl)
+            && (rect.size.width < f64::from(width) || rect.size.height < f64::from(height))
+            && sdl3::video::restore_window(sdl)
+        {
+            sdl3::video::sync_window(sdl);
+        }
+        if is_maximized(sdl) {
+            fit_content_view(receiver);
+            return;
+        }
+    }
     let window = window_of(receiver);
     window.requested = rect;
-    let sdl = window.sdl;
     if sdl.is_null() {
         return;
     }
@@ -2452,7 +2504,7 @@ unsafe extern "C" fn set_frame(receiver: Id, _sel: Sel, rect: NSRect) {
     // A hidden window takes the size at once and reports no resize, and a
     // shown one reports it later: the content view follows now either way.
     if sdl3::video::window_size(sdl) != Some((width.max(1), height.max(1))) {
-        window.size_pending = 1;
+        window.size_pending = darwin::mach::media_time();
     }
     fit_content_view_to(
         receiver,
@@ -2521,31 +2573,33 @@ unsafe extern "C" fn set_frame_origin(
 }
 
 unsafe extern "C" fn set_content_size(receiver: Id, _sel: Sel, size: NSSize) {
-    let inset = content_inset(receiver);
-    if is_fullscreen(window_of(receiver).sdl) {
-        // Native content-size changes keep the top edge, unlike assigning
-        // just the size of a bottom-left-origin frame.
-        let mut rect = unsafe { frame(receiver, objc::sel::get("frame")) };
-        rect.origin.y += rect.size.height - (size.height + inset);
-        rect.size = NSSize {
-            width: size.width,
-            height: size.height + inset,
+    let sdl = window_of(receiver).sdl;
+    let size = NSSize {
+        width: size.width,
+        height: size.height + content_inset(receiver),
+    };
+    let fullscreen = is_fullscreen(sdl);
+    if fullscreen || is_maximized(sdl) {
+        // Content-size changes keep the top edge, even across an unzoom.
+        let Some(mut rect) = fullscreen_frame(receiver).or_else(|| host_frame(receiver)) else {
+            return;
         };
-        set_fullscreen_frame(receiver, rect);
+        rect.origin.y += rect.size.height - size.height;
+        rect.size = size;
+        if fullscreen {
+            set_fullscreen_frame(receiver, rect);
+        } else {
+            set_host_frame(receiver, rect);
+        }
         return;
     }
     let window = window_of(receiver);
-    let size = NSSize {
-        width: size.width,
-        height: size.height + inset,
-    };
     window.requested.size = size;
-    let sdl = window.sdl;
     if !sdl.is_null() {
         let (width, height) = ((size.width as i32).max(1), (size.height as i32).max(1));
         sdl3::video::set_window_size(sdl, width, height);
         if sdl3::video::window_size(sdl) != Some((width, height)) {
-            window.size_pending = 1;
+            window.size_pending = darwin::mach::media_time();
         }
         fit_content_view_to(receiver, size);
         autosave_frame(receiver);
@@ -2967,6 +3021,10 @@ fn order_front(receiver: Id, make_key: bool) {
     window_of(receiver).ordered = ORDERED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
     // The host may give it the focus later, which the focus event says.
     coreservices::process::set_in_front(has_host_focus());
+    if coming_on_screen {
+        // The pump drops what a hidden window's views ask to redraw.
+        crate::backing::needs_display_in_tree(content_view_of(receiver), 0);
+    }
     trace!(
         "{receiver:p} shown at sdl {:?} size {:?}",
         sdl3::video::window_position(sdl),
@@ -3029,7 +3087,11 @@ mod ordering {
 unsafe extern "C" fn order_window_relative_to(receiver: Id, _sel: Sel, mode: isize, _other: isize) {
     let make_key = KEY_WHEN_ORDERED.replace(std::ptr::null_mut()) == receiver;
     match mode {
-        ordering::OUT => take_off_screen(receiver),
+        ordering::OUT => {
+            let _held = objc::arc::Held::new(receiver);
+            take_off_screen(receiver);
+            crate::sheet::ordered_out(receiver);
+        }
         ordering::ABOVE => order_front(receiver, make_key),
         ordering::BELOW if window_of(receiver).shown == 0 => order_front(receiver, false),
         _ => {}
@@ -3496,6 +3558,14 @@ unsafe extern "C" fn set_becomes_key_only_if_needed(receiver: Id, _sel: Sel, val
     window_of(receiver).becomes_key_only_if_needed = value as usize;
 }
 
+unsafe extern "C" fn works_when_modal(receiver: Id, _sel: Sel) -> u8 {
+    (window_of(receiver).works_when_modal != 0) as u8
+}
+
+unsafe extern "C" fn set_works_when_modal(receiver: Id, _sel: Sel, value: u8) {
+    window_of(receiver).works_when_modal = value as usize;
+}
+
 unsafe extern "C" fn hides_on_deactivate(receiver: Id, _sel: Sel) -> u8 {
     (window_of(receiver).hides_on_deactivate != 0) as u8
 }
@@ -3799,6 +3869,11 @@ pub(crate) fn refit_inset(receiver: Id) {
         return;
     }
     window.inset = inset;
+    if is_maximized(sdl) {
+        size_settled(receiver);
+        fit_content_view(receiver);
+        return;
+    }
     // A full-screen window's size is the screen's: nothing to keep.
     if !is_fullscreen(sdl)
         && let Some((width, height)) = sdl3::video::window_size(sdl)
@@ -5146,7 +5221,8 @@ pub(crate) fn install() {
         // A no-op on every macOS since 10.10; Unity 5 still sends it.
         "useOptimizedDrawing:" => ignored_flag, c"v20@0:8c16";
         "setDocumentEdited:" => ignored_flag, c"v20@0:8c16";
-        "setWorksWhenModal:" => ignored_flag, c"v20@0:8c16";
+        "worksWhenModal" => works_when_modal, c"c16@0:8";
+        "setWorksWhenModal:" => set_works_when_modal, c"v20@0:8c16";
         "setResizeIncrements:" => ignored_size, c"v32@0:8{CGSize=dd}16";
         "setTitleWithRepresentedFilename:" => set_title_with_represented_filename, c"v24@0:8@16";
         "representedFilename" => represented_filename, c"@16@0:8";
@@ -5454,6 +5530,107 @@ mod tests {
         assert!(dialog_owner(palette).is_null());
         let bare = made_window(c"NSPanel", style::RESIZABLE);
         assert!(dialog_owner(bare).is_null());
+    }
+
+    fn maximized_window() -> Id {
+        let window = made_window(c"NSWindow", style::TITLED | style::RESIZABLE);
+        order_front(window, true);
+        // Ordering can replace the SDL window to apply client decorations.
+        let sdl = window_of(window).sdl;
+        assert!(sdl3::video::maximize_window(sdl));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            crate::event::pump(std::ptr::null_mut());
+            if sdl3::video::window_flags(sdl) & sdl3::video::flags::MAXIMIZED != 0 {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "maximize timed out");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        window
+    }
+
+    #[test]
+    fn setting_a_smaller_frame_unzooms_the_window() {
+        if !sdl3::isolated::run_here_on_dummy_desktop("960x640") {
+            return;
+        }
+        let window = maximized_window();
+        let target = NSRect {
+            origin: NSPoint { x: 160.0, y: 100.0 },
+            size: NSSize {
+                width: 600.0,
+                height: 430.0,
+            },
+        };
+        unsafe { set_frame_display(window, objc::sel::get("setFrame:display:"), target, 1) };
+        crate::event::pump(std::ptr::null_mut());
+        assert_eq!(unsafe { is_zoomed(window, objc::sel::get("isZoomed")) }, 0);
+        assert_eq!(host_frame(window), Some(target));
+        assert_eq!(unsafe { frame(window, objc::sel::get("frame")) }, target);
+    }
+
+    #[test]
+    fn setting_a_smaller_content_size_unzooms_and_keeps_the_top_edge() {
+        if !sdl3::isolated::run_here_on_dummy_desktop("960x640") {
+            return;
+        }
+        let window = maximized_window();
+        let before = host_frame(window).unwrap();
+        let size = NSSize {
+            width: before.size.width,
+            height: 430.0,
+        };
+        unsafe { set_content_size(window, objc::sel::get("setContentSize:"), size) };
+        crate::event::pump(std::ptr::null_mut());
+        assert_eq!(unsafe { is_zoomed(window, objc::sel::get("isZoomed")) }, 0);
+        assert_eq!(
+            crate::view::frame_of(window_of(window).content_view).size,
+            size
+        );
+        let after = host_frame(window).unwrap();
+        assert_eq!(
+            after.origin.y + after.size.height,
+            before.origin.y + before.size.height
+        );
+        assert_eq!(after.origin.x, before.origin.x);
+    }
+
+    #[test]
+    #[ignore = "requires a window manager that maximizes windows"]
+    fn a_maximized_window_keeps_its_host_size_across_titlebar_changes() {
+        let window = maximized_window();
+        let host = host_frame(window).unwrap();
+        let check_size = || {
+            let actual = unsafe { frame(window, objc::sel::get("frame")) };
+            assert_eq!(
+                actual.size,
+                content_for_frame(host, inset_above_frame(window)).size
+            );
+            let content = crate::view::frame_of(window_of(window).content_view);
+            assert_eq!(
+                content.size,
+                content_for_frame(host, content_inset(window)).size
+            );
+            assert_eq!(window_of(window).size_pending, 0.0);
+        };
+        let restore = window_of(window).requested;
+        let mut larger = host;
+        larger.size.height += 60.0;
+        for extra in [style::FULL_SIZE_CONTENT, 0] {
+            unsafe {
+                set_style_mask(
+                    window,
+                    objc::sel::get("setStyleMask:"),
+                    style::TITLED | style::RESIZABLE | extra,
+                );
+                set_frame_display(window, objc::sel::get("setFrame:display:"), larger, 1);
+                check_size();
+                set_content_size(window, objc::sel::get("setContentSize:"), larger.size);
+                check_size();
+                assert_eq!(window_of(window).requested, restore);
+            }
+        }
     }
 
     #[test]
@@ -6118,6 +6295,35 @@ mod tests {
         );
         assert_ne!(creation_flags(0, false, api) & flags::BORDERLESS, 0);
         assert_ne!(creation_flags(0, false, api) & flags::HIDDEN, 0);
+    }
+
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "SDL's Cocoa video needs the main thread, which libtest gives no test"
+    )]
+    fn a_size_the_host_refused_gives_way_to_the_real_one() {
+        if !sdl3::isolated::run_here_with_dummy_video() {
+            return;
+        }
+        crate::bootstrap();
+        let object = objc::object::create_instance(objc::class::lookup(c"NSWindow").unwrap(), 0);
+        let size = NSSize {
+            width: 320.0,
+            height: 240.0,
+        };
+        let origin = NSPoint::default();
+        // SAFETY: a fresh window this test made.
+        assert!(unsafe { init_with_content_rect_for_tests(object, NSRect { origin, size }) });
+        let content = || crate::view::frame_of(content_view_of(object)).size;
+        let real = content();
+        fit_content_view_to(object, NSSize::default());
+        window_of(object).size_pending = darwin::mach::media_time();
+        settle_refused_size();
+        assert_ne!(content(), real, "the host may still answer");
+        window_of(object).size_pending -= SIZE_REPORT_LIMIT;
+        settle_refused_size();
+        assert_eq!(content(), real);
     }
 
     /// A window becomes an OpenGL window only when one is asked for, and

@@ -160,9 +160,10 @@ type DrawableCache = (std::sync::Mutex<Vec<Cached>>, std::sync::Condvar);
 
 static CACHE: DrawableCache = (std::sync::Mutex::new(Vec::new()), std::sync::Condvar::new());
 
-/// When each layer's latest frame was handed to its window, which a minimum
-/// duration counts from. Only the presentation worker, which hands a layer's
-/// frames over in order, writes it.
+/// The moment a minimum duration counts from for each layer: when its latest
+/// frame was handed to its window, or was due there if that was a little
+/// earlier (see [`crate::frame_pace`]). Only the presentation worker, which
+/// hands a layer's frames over in order, writes it.
 static SHOWN: Mutex<Vec<(usize, f64)>> = Mutex::new(Vec::new());
 
 /// `-[CAMetalLayer nextDrawable]`.
@@ -526,14 +527,14 @@ pub(crate) fn submit_timed(drawable: Id, timing: Timing) -> bool {
     true
 }
 
-/// How much longer a timed drawable stays off the screen.
-fn held_back(described: &Drawable) -> Option<PresentAttempt> {
+/// When a timed drawable may reach the screen, if anything holds it back.
+fn due(described: &Drawable) -> Option<f64> {
     let timing = described
         .presentation
         .lock()
         .expect("drawable presentation")
         .timing?;
-    let due = match timing {
+    Some(match timing {
         Timing::At(time) => time,
         // From the previous frame's hand-over, not from the window letting it
         // go: a direct presentation keeps its drawable until a newer one
@@ -549,7 +550,11 @@ fn held_back(described: &Drawable) -> Option<PresentAttempt> {
                 .map(|&(_, time)| time)?;
             shown + duration
         }
-    };
+    })
+}
+
+/// How much longer a drawable due at `due` stays off the screen.
+fn held_back(due: f64) -> Option<PresentAttempt> {
     // A time already past, or NaN, is due now.
     let remaining = due - darwin::mach::media_time();
     (remaining > 0.0).then(|| {
@@ -686,15 +691,23 @@ unsafe extern "C" fn drawable_layer(receiver: Id, _sel: Sel) -> Id {
     unsafe { object::body::<Drawable>(receiver) }.layer
 }
 
+/// Present a submitted drawable behind the work committed before the call,
+/// which may not have left the recorder.
+fn present_in_order(drawable: Id) {
+    // SAFETY: `submit` found it in the cache, so it is this crate's.
+    let gpu = unsafe { object::body_ref::<Drawable>(drawable) }.gpu;
+    gpu.recorder.present(drawable);
+}
+
 unsafe extern "C" fn drawable_present(receiver: Id, _sel: Sel) {
     if submit(receiver) {
-        enqueue(objc::arc::retain(receiver));
+        present_in_order(receiver);
     }
 }
 
 unsafe extern "C" fn drawable_present_at_time(receiver: Id, _sel: Sel, time: f64) {
     if submit_timed(receiver, Timing::At(time)) {
-        enqueue(objc::arc::retain(receiver));
+        present_in_order(receiver);
     }
 }
 
@@ -704,7 +717,7 @@ unsafe extern "C" fn drawable_present_after_minimum_duration(
     duration: f64,
 ) {
     if submit_timed(receiver, Timing::AfterMinimumDuration(duration)) {
-        enqueue(objc::arc::retain(receiver));
+        present_in_order(receiver);
     }
 }
 
@@ -1322,7 +1335,8 @@ pub(crate) fn enqueue_swapchain(drawable: Id) -> PresentAttempt {
     }
     // SAFETY: a drawable of this crate's, checked above.
     let described = unsafe { object::body::<Drawable>(drawable) };
-    if let Some(held) = held_back(described) {
+    let due = due(described);
+    if let Some(held) = due.and_then(held_back) {
         return held;
     }
     // FIXME (ACCURACY): a frame counts as shown when it is handed to its
@@ -1335,7 +1349,11 @@ pub(crate) fn enqueue_swapchain(drawable: Id) -> PresentAttempt {
     match result {
         PresentAttempt::Deferred | PresentAttempt::DeferredBusy => set_shown(described, None),
         PresentAttempt::Handled | PresentAttempt::Readback => {
-            record_shown(described.layer as usize, handed_over)
+            let counted_from = match due {
+                Some(due) if due.is_finite() => crate::frame_pace::counted_from(due, handed_over),
+                _ => handed_over,
+            };
+            record_shown(described.layer as usize, counted_from)
         }
         PresentAttempt::Scheduled(_) => unreachable!("only timing schedules a drawable"),
     }

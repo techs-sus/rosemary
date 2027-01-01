@@ -844,6 +844,8 @@ pub(super) unsafe extern "C" fn get_bytes_slice(
         staging: Some(staging),
         texture: objc::arc::retain(receiver) as usize,
     }));
+    // The copy reads what every command buffer committed before it drew.
+    gpu.recorder.wait_for_commits();
     let result = gpu.one_shot_owned(
         std::sync::Arc::clone(&staging),
         |device, command_buffer, owned| {
@@ -1192,7 +1194,7 @@ pub(super) unsafe extern "C" fn buffer_new_texture(
     }
     // SAFETY: a buffer of this crate's, and `MTLTextureDescriptor` is this
     // crate's class.
-    let buffer = unsafe { object::body::<Buffer>(receiver) };
+    let buffer = unsafe { object::body_ref::<Buffer>(receiver) };
     let descriptor = *unsafe { object::body::<TextureDescriptor>(descriptor) };
     if descriptor.texture_type != MTL_TEXTURE_TYPE_TEXTURE_BUFFER {
         gpu::trace(

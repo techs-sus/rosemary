@@ -737,7 +737,7 @@ unsafe extern "C" fn components_joined_by_string(receiver: Id, _sel: Sel, separa
             out.extend_from_slice(&separator);
         }
         // SAFETY: an element of a live array.
-        out.extend_from_slice(&unsafe { crate::string::bytes(*value as Id) });
+        out.extend_from_slice(&unsafe { describe(*value as Id) });
     }
     let joined = corefoundation::string::from_bytes(&out, false);
     // SAFETY: a fresh object.
@@ -1645,6 +1645,18 @@ unsafe extern "C" fn object_for_key(receiver: Id, _sel: Sel, key: Id) -> Id {
     unsafe { api::CFDictionaryGetValue(receiver as CFTypeRef, key as CFTypeRef) as Id }
 }
 
+/// `key` as `NSDictionary` keeps it: a copy, autoreleased, if it is a block,
+/// since a dictionary can outlive a stack block's frame.
+///
+/// FIXME (ACCURACY): Apple's copies every key. Any other is only retained here.
+fn kept_key(key: CFTypeRef) -> CFTypeRef {
+    // SAFETY: a key is null or a live object.
+    match unsafe { objc::block::is_block(key as Id) } {
+        true => objc::arc::autorelease(objc::block::copy(key as Id)) as CFTypeRef,
+        false => key,
+    }
+}
+
 unsafe extern "C" fn set_object_for_key(receiver: Id, _sel: Sel, object: Id, key: Id) {
     // SAFETY: a dictionary.
     let Some(d) = (unsafe { collections::dictionary(receiver as CFTypeRef) }) else {
@@ -1653,7 +1665,7 @@ unsafe extern "C" fn set_object_for_key(receiver: Id, _sel: Sel, object: Id, key
     if !d.mutable {
         immutable("NSDictionary", "setObject:forKey:");
     }
-    d.set(key as CFTypeRef, object as CFTypeRef);
+    d.set(kept_key(key as CFTypeRef), object as CFTypeRef);
 }
 
 unsafe extern "C" fn remove_object_for_key(receiver: Id, _sel: Sel, key: Id) {
@@ -1760,7 +1772,7 @@ unsafe extern "C" fn add_entries_from_dictionary(receiver: Id, _sel: Sel, other:
         return;
     };
     for (key, value) in entries {
-        d.set(key, value);
+        d.set(kept_key(key), value);
     }
 }
 
@@ -1779,7 +1791,7 @@ unsafe extern "C" fn set_dictionary(receiver: Id, _sel: Sel, other: Id) {
     let (keys, values) = (d.keys, d.values);
     let old = d.take_all();
     for (key, value) in entries {
-        d.set(key, value);
+        d.set(kept_key(key), value);
     }
     for (key, value) in old {
         keys.release(key);
@@ -1860,7 +1872,7 @@ unsafe extern "C" fn dictionary_with_objects_for_keys(
     let pairs: Vec<_> = k
         .values
         .iter()
-        .copied()
+        .map(|key| kept_key(*key))
         .zip(o.values.iter().copied())
         .collect();
     let dictionary = collections::new_dictionary(
@@ -2205,7 +2217,7 @@ unsafe extern "C" fn dictionary_with_object_for_key(
         return std::ptr::null_mut();
     }
     let dictionary = collections::new_dictionary(
-        &[(key as CFTypeRef, object as CFTypeRef)],
+        &[(kept_key(key as CFTypeRef), object as CFTypeRef)],
         Policy::from_key_callbacks(),
         Policy::from_type_callbacks(),
         mutable_receiver(class, c"NSMutableDictionary"),
@@ -2231,7 +2243,7 @@ unsafe extern "C" fn dictionary_with_objects_for_keys_count(
         _ => unsafe {
             std::slice::from_raw_parts(keys as *const CFTypeRef, count)
                 .iter()
-                .copied()
+                .map(|key| kept_key(*key))
                 .zip(
                     std::slice::from_raw_parts(objects as *const CFTypeRef, count)
                         .iter()
