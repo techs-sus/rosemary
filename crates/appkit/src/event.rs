@@ -588,7 +588,7 @@ pub(crate) fn deliver_past_modal(event: sdl3::video::Event) {
                 },
                 modifiers: crate::keymap::modifiers(modifiers) | crate::keymap::key_flags(scancode),
                 key_code: crate::keymap::virtual_key(scancode),
-                characters: objc::arc::autorelease(foundation::string::from_str(&text)),
+                characters: objc::api::autorelease_return(foundation::string::from_str(&text)),
                 repeat,
                 window,
                 ..Fields::default()
@@ -1184,7 +1184,7 @@ pub(crate) fn dispatch(window: Id, event: Id) {
 /// Keep `object` until the pool around the event drains. A handler may drop the
 /// last other reference to its own view and window and return into them.
 pub(crate) fn keep_through_event(object: Id) {
-    objc::arc::autorelease(objc::arc::retain(object));
+    objc::api::autorelease_return(objc::arc::retain(object));
 }
 
 fn send_to_window(window: Id, event: Id) {

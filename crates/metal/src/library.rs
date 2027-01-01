@@ -872,7 +872,7 @@ pub(super) unsafe extern "C" fn library_device(receiver: Id, _sel: Sel) -> Id {
 pub(super) unsafe extern "C" fn function_name(receiver: Id, _sel: Sel) -> Id {
     // SAFETY: an `RosemaryMTLFunction`.
     let function = unsafe { object::body_ref::<Function>(receiver) };
-    objc::arc::autorelease(foundation::string::from_str(&function.name))
+    objc::api::autorelease_return(foundation::string::from_str(&function.name))
 }
 
 /// `-[MTLFunction functionType]`: `MTLFunctionTypeVertex`, `Fragment` or
@@ -920,7 +920,7 @@ pub(super) unsafe extern "C" fn function_vertex_attributes(receiver: Id, _sel: S
     for attribute in attributes {
         objc::arc::release(attribute as Id);
     }
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 pub(super) unsafe extern "C" fn function_device(receiver: Id, _sel: Sel) -> Id {

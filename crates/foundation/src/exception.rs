@@ -78,7 +78,7 @@ unsafe extern "C" fn exception_with(
             user_info,
         )
     };
-    objc::arc::autorelease(exception)
+    objc::api::autorelease_return(exception)
 }
 
 pub(crate) fn install() {

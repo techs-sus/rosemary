@@ -47,7 +47,7 @@ fn empty_array() -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-fetchDataRecordsOfTypes:completionHandler:`.
@@ -251,7 +251,7 @@ unsafe extern "C" fn all_cookies_ready(source: Ptr, result: Ptr, data: Ptr) {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    completion.call1(objc::arc::autorelease(array as Id));
+    completion.call1(objc::api::autorelease_return(array as Id));
     objc::arc::pool_pop(pool);
 }
 

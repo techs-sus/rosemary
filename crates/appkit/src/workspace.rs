@@ -84,7 +84,7 @@ unsafe extern "C" fn application_url_for_identifier(
         .ok()
         .and_then(crate::launchservices::application_url)
         .map_or(std::ptr::null_mut(), |url| {
-            objc::arc::autorelease(url as Id)
+            objc::api::autorelease_return(url as Id)
         })
 }
 
@@ -236,7 +236,7 @@ unsafe extern "C" fn icon_for_file_type(_receiver: Id, _sel: Sel, _type: Id) -> 
         width: 32.0,
         height: 32.0,
     });
-    objc::arc::autorelease(image)
+    objc::api::autorelease_return(image)
 }
 
 /// The `NSRunningApplication` for this process, a process-lifetime singleton.
@@ -449,7 +449,7 @@ unsafe extern "C" fn launch_application(
     }
     // SAFETY: an `NSURL`, or nil.
     match unsafe { open_application(url, &arguments, options & LAUNCH_NEW_INSTANCE != 0) } {
-        Ok(running) => objc::arc::autorelease(objc::arc::retain(running)),
+        Ok(running) => objc::api::autorelease_return(objc::arc::retain(running)),
         Err(why) => launch_error(error, &why),
     }
 }
@@ -498,7 +498,7 @@ unsafe extern "C" fn open_configuration(class: Id, _sel: Sel) -> Id {
     // SAFETY: the class this crate declared.
     let class =
         unsafe { objc::class::from_ptr(class as *const objc::class::Class) }.expect("a class");
-    objc::arc::autorelease(objc::object::create_instance(class, 0))
+    objc::api::autorelease_return(objc::object::create_instance(class, 0))
 }
 
 /// Where `-activates` is kept, inverted so that a fresh configuration

@@ -397,7 +397,7 @@ fn block_operation(execution: Id) -> Id {
     let class = objc::class::lookup(c"NSBlockOperation").expect("registered by `operation_class`");
     let object = boxed::make(class, Operation::default());
     add_block(object, execution);
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 unsafe extern "C" fn block_operation_with_block(_class: Id, _sel: Sel, execution: Id) -> Id {
@@ -877,7 +877,7 @@ unsafe extern "C" fn name(receiver: Id, _sel: Sel) -> Id {
         .unwrap_or_else(|e| e.into_inner())
         .name
         .clone();
-    objc::arc::autorelease(crate::string::from_str(&name))
+    objc::api::autorelease_return(crate::string::from_str(&name))
 }
 
 unsafe extern "C" fn set_name(receiver: Id, _sel: Sel, value: Id) {

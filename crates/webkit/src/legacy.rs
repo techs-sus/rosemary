@@ -270,7 +270,7 @@ fn evaluate_now(object: Id, script: &str) -> Id {
         eprintln!("rosemary: webkit: a script native code ran did not answer in time");
         return std::ptr::null_mut();
     }
-    objc::arc::autorelease(slot.value)
+    objc::api::autorelease_return(slot.value)
 }
 
 /// `object` as a JavaScript expression, or `None` for one JSON cannot carry.
@@ -790,7 +790,7 @@ unsafe extern "C" fn decide_policy(_gtk: Ptr, decision: Ptr, kind: c_int, data: 
     let information = action_information(&url, navigation_type);
     let request = foundation::urlsession::request_for(&url);
     // SAFETY: a decision this listener now holds a reference to.
-    let listener = objc::arc::autorelease(boxed::make(
+    let listener = objc::api::autorelease_return(boxed::make(
         listener_class(),
         Listener {
             decision: unsafe { (api.g_object_ref)(decision) } as usize,
@@ -827,7 +827,7 @@ fn action_information(url: &str, navigation_type: c_int) -> Id {
         // SAFETY: `+numberWithLongLong:` is `id (id, SEL, long long)`.
         unsafe { send!(objc::class::ptr(class) as Id, "numberWithLongLong:", value => i64; Id) }
     };
-    let url = objc::arc::autorelease(corefoundation::url::new(url) as Id);
+    let url = objc::api::autorelease_return(corefoundation::url::new(url) as Id);
     let entries = [
         (
             engine::string("WebActionNavigationTypeKey"),
@@ -1239,7 +1239,7 @@ unsafe extern "C" fn frame_data_source(receiver: Id, _sel: Sel) -> Id {
         return std::ptr::null_mut();
     }
     let url = web_view::guest_url(&url);
-    objc::arc::autorelease(boxed::make(
+    objc::api::autorelease_return(boxed::make(
         data_source_class(),
         DataSource {
             view: view as usize,

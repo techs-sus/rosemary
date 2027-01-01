@@ -529,7 +529,7 @@ unsafe extern "C" fn user_scripts(receiver: Id, _sel: Sel) -> Id {
     for object in objects {
         objc::arc::release(object as Id);
     }
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `-addScriptMessageHandler:name:`. The handler is retained, as WebKit

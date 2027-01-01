@@ -68,7 +68,7 @@ pub unsafe fn close(object: Id) {
 }
 
 fn autoreleased_handle(fd: c_int, close_on_dealloc: bool) -> Id {
-    objc::arc::autorelease(make(
+    objc::api::autorelease_return(make(
         handle_class(),
         Handle {
             fd,
@@ -382,7 +382,7 @@ fn new_pipe() -> Option<Pipe> {
 
 unsafe extern "C" fn pipe(_class: Id, _sel: Sel) -> Id {
     match new_pipe() {
-        Some(pipe) => objc::arc::autorelease(make(pipe_class(), pipe)),
+        Some(pipe) => objc::api::autorelease_return(make(pipe_class(), pipe)),
         None => std::ptr::null_mut(),
     }
 }

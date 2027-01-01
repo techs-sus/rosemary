@@ -489,7 +489,7 @@ mod tests {
     use crate::tree_controller::class_named;
 
     fn string(text: &str) -> Id {
-        objc::arc::autorelease(foundation::string::from_str(text))
+        objc::api::autorelease_return(foundation::string::from_str(text))
     }
 
     /// A mutable dictionary named `name` whose `children` are `children`.
@@ -614,7 +614,7 @@ mod tests {
         _item: Id,
     ) -> Id {
         let cell = send_id(class_named(c"NSTableCellView"), "alloc");
-        objc::arc::autorelease(send_id(cell, "init"))
+        objc::api::autorelease_return(send_id(cell, "init"))
     }
 
     #[test]

@@ -83,7 +83,7 @@ unsafe extern "C" fn get_bytes(receiver: Id, _sel: Sel, out: *mut Bytes) {
 
 unsafe extern "C" fn uuid_string(receiver: Id, _sel: Sel) -> Id {
     let text = corefoundation::uuid::format(bytes_of(receiver));
-    objc::arc::autorelease(crate::string::from_str(&text))
+    objc::api::autorelease_return(crate::string::from_str(&text))
 }
 
 unsafe extern "C" fn new_uuid(class: Id, _sel: Sel) -> Id {
@@ -92,7 +92,7 @@ unsafe extern "C" fn new_uuid(class: Id, _sel: Sel) -> Id {
         unsafe { objc::class::from_ptr(class as *const objc::class::Class) }.expect("a class");
     let object = objc::object::create_instance(class, 0);
     // SAFETY: a fresh instance.
-    objc::arc::autorelease(unsafe { init(object, objc::sel::get("init")) })
+    objc::api::autorelease_return(unsafe { init(object, objc::sel::get("init")) })
 }
 
 unsafe extern "C" fn is_equal(receiver: Id, _sel: Sel, other: Id) -> u8 {

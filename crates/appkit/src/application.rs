@@ -686,7 +686,7 @@ fn queued_event(mask: u64, dequeue: bool) -> Id {
     }
     // A dequeued event transfers the queue's reference to the current
     // autorelease pool. A peek acquired its own reference above.
-    objc::arc::autorelease(event)
+    objc::api::autorelease_return(event)
 }
 
 /// `-discardEventsMatchingMask:beforeEvent:`: drop the queued events `mask`
@@ -773,7 +773,7 @@ unsafe extern "C" fn next_event(
     if !event.is_null() {
         let event = objc::arc::retain(event);
         objc::arc::pool_pop(pool);
-        return objc::arc::autorelease(event);
+        return objc::api::autorelease_return(event);
     }
     // Apple runs the run loop in `mode` until an event arrives or the deadline
     // passes, and a toolkit waiting in here - Qt in a modal session does - relies
@@ -790,7 +790,7 @@ unsafe extern "C" fn next_event(
     let event = queued_event(mask, dequeue != 0);
     let event = objc::arc::retain(event);
     objc::arc::pool_pop(pool);
-    objc::arc::autorelease(event)
+    objc::api::autorelease_return(event)
 }
 
 /// The next event `mask` takes, or null after a short wait, for a loop of
@@ -803,14 +803,14 @@ pub(crate) fn tracking_event(mask: u64) -> Id {
     if !event.is_null() {
         let event = objc::arc::retain(event);
         objc::arc::pool_pop(pool);
-        return objc::arc::autorelease(event);
+        return objc::api::autorelease_return(event);
     }
     // SAFETY: on the main thread, called from a guest's event handler.
     unsafe { service_run_loop(EVENT_TRACKING_MODE, 0.002) };
     let event = queued_event(mask, true);
     let event = objc::arc::retain(event);
     objc::arc::pool_pop(pool);
-    objc::arc::autorelease(event)
+    objc::api::autorelease_return(event)
 }
 
 /// `NSEventTrackingRunLoopMode`, the mode AppKit tracks the pointer in.
@@ -2194,7 +2194,7 @@ mod tests {
                 return;
             }
             let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
-            objc::arc::autorelease(objc::arc::retain(object));
+            objc::api::autorelease_return(objc::arc::retain(object));
             PERFORMED.set(Some(true));
         }
 
@@ -2239,7 +2239,7 @@ mod tests {
 
         unsafe extern "C" fn nested(_info: *mut std::ffi::c_void) {
             let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
-            objc::arc::autorelease(objc::arc::retain(object));
+            objc::api::autorelease_return(objc::arc::retain(object));
         }
 
         unsafe extern "C" fn perform(_info: *mut std::ffi::c_void) {
@@ -2247,7 +2247,7 @@ mod tests {
                 return;
             }
             let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
-            objc::arc::autorelease(objc::arc::retain(object));
+            objc::api::autorelease_return(objc::arc::retain(object));
             let inner = corefoundation::runloop::new_source(Some(nested), 0);
             let loop_ = corefoundation::runloop::main();
             loop_.add_source(&inner, corefoundation::runloop::DEFAULT_MODE);
@@ -2264,7 +2264,7 @@ mod tests {
                 return;
             }
             let object = OBJECT.load(std::sync::atomic::Ordering::SeqCst) as Id;
-            objc::arc::autorelease(objc::arc::retain(object));
+            objc::api::autorelease_return(objc::arc::retain(object));
         }
 
         unsafe extern "C" fn later_callback(_info: *mut std::ffi::c_void) {

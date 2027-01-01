@@ -1,6 +1,6 @@
 use super::*;
 
-pub(crate) fn new_encoder(command_buffer: Id, kind: Kind) -> Id {
+pub(crate) fn make_encoder(command_buffer: Id, kind: Kind) -> Id {
     stats::count(Counter::Encoders);
     if kind == Kind::Compute {
         // Dispatches are not tracked by what they touch, so they wait for
@@ -10,10 +10,9 @@ pub(crate) fn new_encoder(command_buffer: Id, kind: Kind) -> Id {
     }
     let (bound, set_cache, wanted, dynamic_offsets, descriptor_scratch, attachments) =
         Encoder::scratch_fields(super::EncoderScratch::take());
-    // An encoder is vended autoreleased, as Metal vends one, and reads its
-    // command buffer for as long as it lives - so it holds a reference to it
-    // rather than trusting the guest to outlive the encoder it made.
-    objc::arc::autorelease(object::make_with(c"RosemaryMTLCommandEncoder", move || {
+    // Owned +1 object; callers at IMP boundaries hand it off with
+    // `objc::api::autorelease_return`.
+    object::make_with(c"RosemaryMTLCommandEncoder", move || {
         Encoder {
             command_buffer: objc::arc::retain(command_buffer),
             kind,
@@ -61,7 +60,7 @@ pub(crate) fn new_encoder(command_buffer: Id, kind: Kind) -> Id {
             index_buffer: (vk::Buffer::null(), 0, vk::IndexType::UINT16),
             descriptor_scratch,
         }
-    }))
+    })
 }
 
 /// `-[MTLCommandEncoder dealloc]`.

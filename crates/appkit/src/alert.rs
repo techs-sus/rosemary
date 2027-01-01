@@ -99,7 +99,7 @@ unsafe extern "C" fn alert(class: Id, _sel: Sel) -> Id {
     let Some(class) = (unsafe { objc::class::from_ptr(class as *const objc::class::Class) }) else {
         return std::ptr::null_mut();
     };
-    objc::arc::autorelease(objc::object::create_instance(class, 0))
+    objc::api::autorelease_return(objc::object::create_instance(class, 0))
 }
 
 /// The legacy factory uses panel response codes, even when a button is omitted.
@@ -118,7 +118,7 @@ pub unsafe fn with_message(class: Id, message: Id, titles: [Id; 3], informative:
             let title = if !title.is_null() {
                 title
             } else if tag == ALERT_DEFAULT_RETURN {
-                objc::arc::autorelease(foundation::string::from_str("OK"))
+                objc::api::autorelease_return(foundation::string::from_str("OK"))
             } else {
                 continue;
             };

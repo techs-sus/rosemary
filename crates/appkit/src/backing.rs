@@ -5589,7 +5589,7 @@ unsafe extern "C" fn context_with_port(
         port as usize,
         flipped != 0,
     ));
-    objc::arc::autorelease(context)
+    objc::api::autorelease_return(context)
 }
 
 /// `+graphicsContextWithBitmapImageRep:`: nil for a rep Quartz cannot draw
@@ -7225,7 +7225,7 @@ mod tests {
         crate::bootstrap();
         let pool = unsafe { objc::api::objc_autoreleasePoolPush() };
         let class = objc::class::lookup(c"NSGraphicsContext").expect("declared");
-        let context = objc::arc::autorelease(objc::object::create_instance(class, 0));
+        let context = objc::api::autorelease_return(objc::object::create_instance(class, 0));
 
         set_thread_context_from_class(context);
         assert_eq!(thread_context_from_class(), context);

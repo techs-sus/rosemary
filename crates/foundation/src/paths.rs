@@ -119,7 +119,7 @@ unsafe extern "C" fn home_directory_for_user(user: Id) -> Id {
         return std::ptr::null_mut();
     };
     match darwin::passwd::home(Some(&name)) {
-        Some(home) => objc::arc::autorelease(crate::string::from_str(&home.to_string_lossy())),
+        Some(home) => objc::api::autorelease_return(crate::string::from_str(&home.to_string_lossy())),
         None => std::ptr::null_mut(),
     }
 }

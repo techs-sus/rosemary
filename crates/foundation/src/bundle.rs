@@ -2111,7 +2111,7 @@ pub(crate) mod class {
     unsafe extern "C" fn executable_architectures(receiver: Id, _sel: Sel) -> Id {
         // SAFETY: an `NSBundle` is a `CFBundleRef`.
         let array = unsafe { super::cf::CFBundleCopyExecutableArchitectures(receiver) };
-        objc::arc::autorelease(array)
+        objc::api::autorelease_return(array)
     }
 
     /// `-pathForAuxiliaryExecutable:`: a file of that name beside the main

@@ -143,7 +143,7 @@ pub(crate) fn array(objects: &[Id]) -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     ) as Id;
-    objc::arc::autorelease(array)
+    objc::api::autorelease_return(array)
 }
 
 /// The elements of an array, none for nil, or a failure naming `what` for
@@ -248,7 +248,7 @@ fn new_node(class: &std::ffi::CStr, represented: Id, parent: Id, controller: Id)
 
 unsafe extern "C" fn tree_node_with_represented_object(class: Id, _sel: Sel, object: Id) -> Id {
     let created = send_id(class, "alloc");
-    objc::arc::autorelease(send_id_id(created, "initWithRepresentedObject:", object))
+    objc::api::autorelease_return(send_id_id(created, "initWithRepresentedObject:", object))
 }
 
 unsafe extern "C" fn init_with_represented_object(receiver: Id, _sel: Sel, object: Id) -> Id {
@@ -880,7 +880,7 @@ mod tests {
     use super::*;
 
     fn string(text: &str) -> Id {
-        objc::arc::autorelease(foundation::string::from_str(text))
+        objc::api::autorelease_return(foundation::string::from_str(text))
     }
 
     /// A mutable dictionary named `name` whose `children` are `children`.

@@ -660,7 +660,7 @@ unsafe extern "C" fn container_set_size(receiver: Id, _sel: Sel, size: NSSize) {
 const NOT_FOUND: usize = isize::MAX as usize;
 
 unsafe extern "C" fn string(receiver: Id, _sel: Sel) -> Id {
-    objc::arc::autorelease(foundation::string::from_str(&read(receiver).text))
+    objc::api::autorelease_return(foundation::string::from_str(&read(receiver).text))
 }
 
 unsafe extern "C" fn text_storage(receiver: Id, _sel: Sel) -> Id {
@@ -1181,7 +1181,7 @@ pub(crate) fn commit(receiver: Id, text: &str) {
     if text.is_empty() {
         return;
     }
-    let value = objc::arc::autorelease(foundation::string::from_str(text));
+    let value = objc::api::autorelease_return(foundation::string::from_str(text));
     let modern = objc::sel::get("insertText:replacementRange:");
     // SAFETY: a live first responder, when present.
     let method = unsafe { objc::object::class_of(receiver) }.and_then(|class| class.method(modern));
@@ -1216,7 +1216,7 @@ pub(crate) fn compose(receiver: Id, text: &str, start: i32, length: i32) {
     if text.is_empty() && !client_has_marked_text(receiver) {
         return;
     }
-    let value = objc::arc::autorelease(foundation::string::from_str(text));
+    let value = objc::api::autorelease_return(foundation::string::from_str(text));
     let character_range = NSRange {
         location: usize::try_from(start).unwrap_or(0),
         length: usize::try_from(length).unwrap_or(0),
@@ -1315,7 +1315,7 @@ pub(crate) unsafe fn set_field_text(receiver: Id, value: Id) {
 }
 
 unsafe extern "C" fn field_string_value(receiver: Id, _sel: Sel) -> Id {
-    objc::arc::autorelease(foundation::string::from_str(&field(receiver).text))
+    objc::api::autorelease_return(foundation::string::from_str(&field(receiver).text))
 }
 
 /// `-objectValue`: with no formatter, the field's string.
@@ -1394,7 +1394,7 @@ unsafe extern "C" fn field_attributed_string_value(receiver: Id, _sel: Sel) -> I
         )
     };
     objc::arc::release(string);
-    objc::arc::autorelease(made)
+    objc::api::autorelease_return(made)
 }
 
 unsafe extern "C" fn field_set_string_value(receiver: Id, _sel: Sel, value: Id) {

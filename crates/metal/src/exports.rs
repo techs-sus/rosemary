@@ -168,7 +168,7 @@ pub unsafe extern "C" fn MTLCopyAllDevicesWithObserver(observer: *mut Id, _handl
         let class = objc::class::lookup(c"NSObject").expect("the runtime's own NSObject");
         // SAFETY: the caller's out-parameter.
         unsafe {
-            observer.write(objc::arc::autorelease(objc::object::create_instance(
+            observer.write(objc::api::autorelease_return(objc::object::create_instance(
                 class, 0,
             )))
         };

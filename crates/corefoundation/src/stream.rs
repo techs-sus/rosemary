@@ -490,7 +490,7 @@ fn convenience(receiver: Id, init: unsafe extern "C" fn(Id, Sel, Id) -> Id, arg:
     let object = unsafe { alloc(receiver, objc::sel::get("alloc")) };
     // SAFETY: a fresh instance at +1, and the argument the caller passed.
     let object = unsafe { init(object, objc::sel::get("init"), arg) };
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 unsafe extern "C" fn stream_with_file_at_path(receiver: Id, _sel: Sel, path: Id) -> Id {
@@ -539,7 +539,7 @@ unsafe extern "C" fn stream_status(receiver: Id, _sel: Sel) -> usize {
 
 unsafe extern "C" fn stream_error(receiver: Id, _sel: Sel) -> Id {
     // SAFETY: as above.
-    objc::arc::autorelease(unsafe { CFReadStreamCopyError(receiver as CFTypeRef) } as Id)
+    objc::api::autorelease_return(unsafe { CFReadStreamCopyError(receiver as CFTypeRef) } as Id)
 }
 
 unsafe extern "C" fn dealloc(receiver: Id, _sel: Sel) {

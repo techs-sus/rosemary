@@ -53,7 +53,7 @@ fn now() -> f64 {
 
 /// A date object for `interval` seconds since the reference date, autoreleased.
 pub fn date(interval: f64) -> Id {
-    objc::arc::autorelease(make_date(interval))
+    objc::api::autorelease_return(make_date(interval))
 }
 
 /// A date object for `interval` seconds since the reference date, retained.
@@ -300,7 +300,7 @@ fn make(
     if schedule {
         schedule_on(object, &runloop::current(), runloop::DEFAULT_MODE);
     }
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 /// Put a timer on `run_loop` in `mode`, beside any place it is already on.
@@ -573,7 +573,7 @@ unsafe extern "C" fn current_run_loop(class: Id, sel: Sel) -> Id {
                 .0
         })
         // Asked from a destructor as the thread exits.
-        .unwrap_or_else(|_| objc::arc::autorelease(run_loop_object(current)))
+        .unwrap_or_else(|_| objc::api::autorelease_return(run_loop_object(current)))
 }
 
 /// The mode a string names, or the default one for nil.
@@ -604,7 +604,7 @@ unsafe extern "C" fn get_cf_run_loop(receiver: Id, _sel: Sel) -> Id {
 /// `-currentMode`: nil when the loop is not running.
 unsafe extern "C" fn current_mode(receiver: Id, _sel: Sel) -> Id {
     match run_loop_of(receiver).current_mode() {
-        Some(mode) => objc::arc::autorelease(crate::string::from_str(&mode)),
+        Some(mode) => objc::api::autorelease_return(crate::string::from_str(&mode)),
         None => std::ptr::null_mut(),
     }
 }

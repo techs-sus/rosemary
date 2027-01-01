@@ -110,7 +110,7 @@ unsafe extern "C" fn value_transformer_names(_class: Id, _sel: Sel) -> Id {
     for name in names {
         objc::arc::release(name);
     }
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `+transformedValueClass`: any object.

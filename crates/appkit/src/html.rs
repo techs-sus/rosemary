@@ -466,7 +466,7 @@ fn attributed(spans: &[Span]) -> Id {
         }
         location += length;
     }
-    objc::arc::autorelease(made)
+    objc::api::autorelease_return(made)
 }
 
 /// `-initWithHTML:options:documentAttributes:`.

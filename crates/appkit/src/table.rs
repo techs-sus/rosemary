@@ -793,7 +793,7 @@ unsafe extern "C" fn column_set_title(receiver: Id, _sel: Sel, title: Id) {
 /// `-title`: the empty string for a column with none.
 unsafe extern "C" fn column_title(receiver: Id, _sel: Sel) -> Id {
     match column(receiver).title as Id {
-        title if title.is_null() => objc::arc::autorelease(foundation::string::from_str("")),
+        title if title.is_null() => objc::api::autorelease_return(foundation::string::from_str("")),
         title => title,
     }
 }
@@ -1116,7 +1116,7 @@ unsafe extern "C" fn make_view(receiver: Id, _sel: Sel, identifier: Id, owner: I
     if !same(made) {
         send_id_id(made, "setIdentifier:", identifier);
     }
-    objc::arc::autorelease(objc::arc::retain(made))
+    objc::api::autorelease_return(objc::arc::retain(made))
 }
 
 /// How tall `row` is, its intercell spacing aside: the delegate's answer, or

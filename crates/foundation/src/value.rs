@@ -34,7 +34,7 @@ fn new_pointer_value(pointer: *const c_void, encoding: &'static CStr) -> Id {
         (*value).pointer = pointer;
         (*value).encoding = encoding;
     }
-    objc::arc::autorelease(value as Id)
+    objc::api::autorelease_return(value as Id)
 }
 
 unsafe extern "C" fn value_with_pointer(_class: Id, _sel: Sel, pointer: *const c_void) -> Id {

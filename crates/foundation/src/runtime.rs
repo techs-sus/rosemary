@@ -102,7 +102,7 @@ unsafe extern "C" fn _NSDictionaryOfVariableBindings(
     for (key, _) in pairs {
         objc::arc::release(key);
     }
-    objc::arc::autorelease(dictionary as Id)
+    objc::api::autorelease_return(dictionary as Id)
 }
 
 /// `NSString *NSUserName(void)`: the login name, which names `/Users/<name>`.

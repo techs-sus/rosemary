@@ -116,7 +116,7 @@ fn wrap(desc: Desc) -> Id {
 }
 
 fn autoreleased(desc: Desc) -> Id {
-    objc::arc::autorelease(wrap(desc))
+    objc::api::autorelease_return(wrap(desc))
 }
 
 /// The payload of `object`, or `None` for null and for anything that is not one
@@ -506,7 +506,7 @@ unsafe extern "C" fn string_value(receiver: Id, _sel: Sel) -> Id {
     let Some(text) = (unsafe { desc_of(receiver) }).and_then(|d| text_of(d)) else {
         return std::ptr::null_mut();
     };
-    objc::arc::autorelease(crate::string::from_str(&text))
+    objc::api::autorelease_return(crate::string::from_str(&text))
 }
 
 unsafe extern "C" fn int32_value(receiver: Id, _sel: Sel) -> i32 {
@@ -700,7 +700,7 @@ unsafe extern "C" fn description(receiver: Id, _sel: Sel) -> Id {
             ),
         },
     };
-    objc::arc::autorelease(crate::string::from_str(&text))
+    objc::api::autorelease_return(crate::string::from_str(&text))
 }
 
 /// A four-character code as the four characters it is, for a diagnostic.

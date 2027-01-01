@@ -1903,7 +1903,7 @@ unsafe extern "C" fn button_attributed_title(receiver: Id, sel: Sel) -> Id {
             title
         };
         let object = init(object, objc::sel::get("initWithString:"), title);
-        objc::arc::autorelease(object)
+        objc::api::autorelease_return(object)
     }
 }
 
@@ -2370,7 +2370,7 @@ fn new_view(class: Id) -> Option<Id> {
             std::mem::transmute(objc::msg::entry());
         f(object, objc::sel::get("initWithFrame:"), frame)
     };
-    (!object.is_null()).then(|| objc::arc::autorelease(object))
+    (!object.is_null()).then(|| objc::api::autorelease_return(object))
 }
 
 fn send_word(receiver: Id, selector: &str, value: usize) {

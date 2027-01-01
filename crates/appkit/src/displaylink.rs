@@ -254,7 +254,7 @@ unsafe extern "C" fn display_link_with_target(
         (*object).paused = 0;
         (*object).invalidated = 0;
     }
-    objc::arc::autorelease(object as Id)
+    objc::api::autorelease_return(object as Id)
 }
 
 unsafe extern "C" fn dealloc(receiver: Id, _sel: Sel) {

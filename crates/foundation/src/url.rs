@@ -21,7 +21,7 @@ pub unsafe fn text_of(receiver: Id) -> Option<String> {
 /// runtime does not recognise is still a URL, and refusing it would be this
 /// module deciding what the transport is allowed to be asked for.
 unsafe extern "C" fn url_with_string(_class: Id, _sel: Sel, text: Id) -> Id {
-    objc::arc::autorelease(unsafe { make_url_with_string(text) })
+    objc::api::autorelease_return(unsafe { make_url_with_string(text) })
 }
 
 unsafe fn make_url_with_string(text: Id) -> Id {
@@ -68,7 +68,7 @@ fn make_file_url_str(path: &str, directory: Option<bool>) -> Id {
 
 /// `+fileURLWithPath:` and `+fileURLWithPath:isDirectory:`.
 unsafe extern "C" fn file_url_with_path(_class: Id, _sel: Sel, path: Id) -> Id {
-    objc::arc::autorelease(unsafe { make_file_url(path, None) })
+    objc::api::autorelease_return(unsafe { make_file_url(path, None) })
 }
 
 unsafe extern "C" fn file_url_with_path_is_directory(
@@ -77,7 +77,7 @@ unsafe extern "C" fn file_url_with_path_is_directory(
     path: Id,
     directory: u8,
 ) -> Id {
-    objc::arc::autorelease(unsafe { make_file_url(path, Some(directory != 0)) })
+    objc::api::autorelease_return(unsafe { make_file_url(path, Some(directory != 0)) })
 }
 
 unsafe extern "C" fn init_file_url_with_path(receiver: Id, _sel: Sel, path: Id) -> Id {
@@ -137,7 +137,7 @@ unsafe extern "C" fn file_url_with_path_relative_to_url(
     path: Id,
     base: Id,
 ) -> Id {
-    objc::arc::autorelease(unsafe { make_relative_file_url(path, None, base) })
+    objc::api::autorelease_return(unsafe { make_relative_file_url(path, None, base) })
 }
 
 unsafe extern "C" fn init_file_url_with_path_relative_to_url(
@@ -201,9 +201,9 @@ unsafe extern "C" fn absolute_url(receiver: Id, _sel: Sel) -> Id {
     match unsafe { corefoundation::url::as_url(receiver as corefoundation::base::CFTypeRef) } {
         // A relative URL's absolute form has no base of its own.
         Some(u) if u.relative.is_some() => {
-            objc::arc::autorelease(corefoundation::url::new(&u.text) as Id)
+            objc::api::autorelease_return(corefoundation::url::new(&u.text) as Id)
         }
-        _ => objc::arc::autorelease(objc::arc::retain(receiver)),
+        _ => objc::api::autorelease_return(objc::arc::retain(receiver)),
     }
 }
 
@@ -854,7 +854,7 @@ unsafe extern "C" fn url_with_string_relative_to_url(
     text: Id,
     base: Id,
 ) -> Id {
-    objc::arc::autorelease(unsafe { make_url_relative_to(text, base) })
+    objc::api::autorelease_return(unsafe { make_url_relative_to(text, base) })
 }
 
 unsafe extern "C" fn init_with_string_relative_to_url(
@@ -876,7 +876,7 @@ unsafe extern "C" fn file_url_with_path_is_directory_relative_to_url(
     directory: u8,
     base: Id,
 ) -> Id {
-    objc::arc::autorelease(unsafe { make_relative_file_url(path, Some(directory != 0), base) })
+    objc::api::autorelease_return(unsafe { make_relative_file_url(path, Some(directory != 0), base) })
 }
 
 /// `-relativePath`: the path of the reference this URL was made from, or the
@@ -929,7 +929,7 @@ unsafe extern "C" fn base_url(receiver: Id, _sel: Sel) -> Id {
     if base.is_null() {
         return std::ptr::null_mut();
     }
-    objc::arc::autorelease(objc::arc::retain(base as Id))
+    objc::api::autorelease_return(objc::arc::retain(base as Id))
 }
 
 /// `-description`: `relative -- base` for a relative URL.
@@ -961,8 +961,8 @@ unsafe extern "C" fn file_path_url(receiver: Id, _sel: Sel) -> Id {
         return std::ptr::null_mut();
     };
     match &url.reference_target {
-        Some(target) => objc::arc::autorelease(corefoundation::url::new(target) as Id),
-        None if url.is_file_url() => objc::arc::autorelease(objc::arc::retain(receiver)),
+        Some(target) => objc::api::autorelease_return(corefoundation::url::new(target) as Id),
+        None if url.is_file_url() => objc::api::autorelease_return(objc::arc::retain(receiver)),
         None => std::ptr::null_mut(),
     }
 }
@@ -988,7 +988,7 @@ unsafe extern "C" fn file_reference_url(receiver: Id, _sel: Sel) -> Id {
         return std::ptr::null_mut();
     };
     if url.reference_target.is_some() {
-        return objc::arc::autorelease(objc::arc::retain(receiver));
+        return objc::api::autorelease_return(objc::arc::retain(receiver));
     }
     let Some(path) = url.file_path() else {
         return std::ptr::null_mut();
@@ -1001,7 +1001,7 @@ unsafe extern "C" fn file_reference_url(receiver: Id, _sel: Sel) -> Id {
     let target_text = unsafe { text_of(target as Id) }.unwrap_or_default();
     objc::arc::release(target as Id);
     let id = format!("{}.{}", meta.dev(), meta.ino());
-    objc::arc::autorelease(corefoundation::url::new_file_reference(&id, &target_text) as Id)
+    objc::api::autorelease_return(corefoundation::url::new_file_reference(&id, &target_text) as Id)
 }
 
 /// `-URLByResolvingSymlinksInPath`: symlinks are resolved when the path exists;
@@ -1009,7 +1009,7 @@ unsafe extern "C" fn file_reference_url(receiver: Id, _sel: Sel) -> Id {
 unsafe extern "C" fn url_by_resolving_symlinks_in_path(receiver: Id, sel: Sel) -> Id {
     // SAFETY: the receiver is an `NSURL`.
     let Some(path) = (unsafe { file_path_of(receiver) }) else {
-        return objc::arc::autorelease(objc::arc::retain(receiver));
+        return objc::api::autorelease_return(objc::arc::retain(receiver));
     };
     let host = prefix::ns::existing_host_path(&path);
     match libc::os::fs::canonicalize(&host)
@@ -1164,7 +1164,7 @@ unsafe extern "C" fn bookmark_data_with_contents_of_url(
                 &entries,
             );
             objc::arc::release(shown);
-            return fail(objc::arc::autorelease(made));
+            return fail(objc::api::autorelease_return(made));
         }
         Err(_) => None,
     };

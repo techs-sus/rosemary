@@ -563,7 +563,7 @@ unsafe extern "C" fn set_preferred_edge(receiver: Id, _sel: Sel, edge: usize) {
 }
 
 fn autoreleased(text: &str) -> Id {
-    objc::arc::autorelease(foundation::string::from_str(text))
+    objc::api::autorelease_return(foundation::string::from_str(text))
 }
 
 /// `-mouseDown:`: the cell attaches the menu under the button.

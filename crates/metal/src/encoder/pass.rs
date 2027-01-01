@@ -1826,7 +1826,7 @@ pub(super) unsafe extern "C" fn attachment_clear_depth(receiver: Id, _sel: Sel) 
 }
 
 pub(super) unsafe extern "C" fn new_compute_encoder(receiver: Id, _sel: Sel) -> Id {
-    new_encoder(receiver, Kind::Compute)
+    objc::api::autorelease_return(make_encoder(receiver, Kind::Compute))
 }
 
 /// `MTLDispatchTypeConcurrent`.
@@ -1837,10 +1837,10 @@ pub(super) unsafe extern "C" fn new_compute_encoder_with_dispatch_type(
     _sel: Sel,
     dispatch_type: u64,
 ) -> Id {
-    let encoder = new_encoder(receiver, Kind::Compute);
+    let encoder = make_encoder(receiver, Kind::Compute);
     // SAFETY: the encoder just made.
     unsafe { object::body::<Encoder>(encoder) }.concurrent = dispatch_type == DISPATCH_CONCURRENT;
-    encoder
+    objc::api::autorelease_return(encoder)
 }
 
 /// `MTLComputePassDescriptor`.
@@ -1852,7 +1852,7 @@ pub(super) struct ComputePassDescriptor {
 }
 
 pub(super) unsafe extern "C" fn new_compute_pass_descriptor(_class: Id, _sel: Sel) -> Id {
-    objc::arc::autorelease(object::make(
+    objc::api::autorelease_return(object::make(
         c"MTLComputePassDescriptor",
         ComputePassDescriptor::default(),
     ))
@@ -1898,18 +1898,18 @@ pub(super) unsafe extern "C" fn new_compute_encoder_with_descriptor(
 }
 
 pub(super) unsafe extern "C" fn new_blit_encoder(receiver: Id, _sel: Sel) -> Id {
-    new_encoder(receiver, Kind::Blit)
+    objc::api::autorelease_return(make_encoder(receiver, Kind::Blit))
 }
 
 pub(super) unsafe extern "C" fn new_render_encoder(receiver: Id, _sel: Sel, descriptor: Id) -> Id {
     if descriptor.is_null() {
         return std::ptr::null_mut();
     }
-    let encoder = new_encoder(receiver, Kind::Render);
+    let encoder = make_encoder(receiver, Kind::Render);
     // SAFETY: `MTLRenderPassDescriptor` is this crate's class.
     let described = unsafe { object::body::<RenderPassDescriptor>(descriptor) };
     begin_render_pass(encoder, described, false);
-    encoder
+    objc::api::autorelease_return(encoder)
 }
 
 #[cfg(test)]

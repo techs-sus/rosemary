@@ -276,7 +276,7 @@ fn autoreleased(text: &str) -> Id {
 /// neither of which a host here does to it, so the token stands for nothing.
 unsafe extern "C" fn begin_activity(_receiver: Id, _sel: Sel, _options: u64, _reason: Id) -> Id {
     let class = objc::class::lookup(c"NSObject").expect("the runtime's own NSObject");
-    objc::arc::autorelease(objc::object::create_instance(class, 0))
+    objc::api::autorelease_return(objc::object::create_instance(class, 0))
 }
 
 unsafe extern "C" fn end_activity(_receiver: Id, _sel: Sel, _activity: Id) {}

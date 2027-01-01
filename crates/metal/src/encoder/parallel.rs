@@ -27,14 +27,14 @@ pub(super) unsafe extern "C" fn new_parallel_encoder(
     if descriptor.is_null() {
         return std::ptr::null_mut();
     }
-    let inner = new_encoder(receiver, Kind::Render);
+    let inner = make_encoder(receiver, Kind::Render);
     // SAFETY: `MTLRenderPassDescriptor` is this crate's class.
     let described = unsafe { object::body::<RenderPassDescriptor>(descriptor) };
     begin_render_pass(inner, described, true);
-    objc::arc::autorelease(object::make(
+    objc::api::autorelease_return(object::make(
         c"RosemaryMTLParallelRenderCommandEncoder",
         ParallelEncoder {
-            inner: objc::arc::retain(inner),
+            inner,
             children: Vec::new(),
         },
     ))
@@ -103,7 +103,7 @@ pub(super) unsafe extern "C" fn new_sub_encoder(receiver: Id, _sel: Sel) -> Id {
             occlusion: Occlusion::default(),
         },
     );
-    let encoder = new_encoder(child, Kind::Render);
+    let encoder = objc::api::autorelease_return(make_encoder(child, Kind::Render));
     // SAFETY: the encoder just made.
     let sub = unsafe { object::body::<Encoder>(encoder) };
     sub.sub_encoder = true;

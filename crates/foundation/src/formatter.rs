@@ -1159,7 +1159,7 @@ mod calendar_api {
     unsafe extern "C" fn calendar_with_identifier(_class: Id, _sel: Sel, identifier: Id) -> Id {
         // SAFETY: a string or nil.
         let calendar = unsafe { super::cf::create_calendar(identifier as CFTypeRef) } as Id;
-        objc::arc::autorelease(calendar)
+        objc::api::autorelease_return(calendar)
     }
 
     /// # Safety
@@ -1349,7 +1349,7 @@ mod calendar_api {
                 remaining %= size;
             }
         }
-        objc::arc::autorelease(crate::boxed::make(components_class(), result))
+        objc::api::autorelease_return(crate::boxed::make(components_class(), result))
     }
 
     pub(super) fn install() {
@@ -1570,7 +1570,7 @@ mod number_api {
             return std::ptr::null_mut();
         };
         match decimal {
-            true => objc::arc::autorelease(crate::decimal::make(value)),
+            true => objc::api::autorelease_return(crate::decimal::make(value)),
             // SAFETY: a fresh number.
             false => unsafe {
                 corefoundation::api::CFAutorelease(corefoundation::collections::new_number(

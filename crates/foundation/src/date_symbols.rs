@@ -8,7 +8,7 @@ use objc::sel::Sel;
 use crate::formatter::{MONTHS, WEEKDAYS};
 
 fn text(value: &str) -> Id {
-    objc::arc::autorelease(crate::string::from_str(value))
+    objc::api::autorelease_return(crate::string::from_str(value))
 }
 
 fn texts<'a>(values: impl Iterator<Item = &'a str>) -> Id {
@@ -19,7 +19,7 @@ fn texts<'a>(values: impl Iterator<Item = &'a str>) -> Id {
     for string in strings {
         objc::arc::release(string);
     }
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 fn initials(names: &[(&'static str, &'static str)]) -> Id {

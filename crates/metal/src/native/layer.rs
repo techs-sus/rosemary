@@ -513,7 +513,7 @@ pub(super) unsafe extern "C" fn next_drawable(receiver: Id, _sel: Sel) -> Id {
             layer: receiver,
         },
     );
-    objc::arc::autorelease(guest)
+    objc::api::autorelease_return(guest)
 }
 
 pub(super) unsafe extern "C" fn drawable_texture(receiver: Id, _sel: Sel) -> Id {

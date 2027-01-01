@@ -93,7 +93,7 @@ pub(crate) unsafe fn make_with_user_info(
     description: &str,
     user_info: Id,
 ) -> Id {
-    objc::arc::autorelease(made(Contents {
+    objc::api::autorelease_return(made(Contents {
         domain: domain.to_string(),
         code,
         description: description.to_string(),
@@ -160,7 +160,7 @@ unsafe extern "C" fn error_with_domain(
     info: Id,
 ) -> Id {
     // SAFETY: the caller's string and dictionary.
-    objc::arc::autorelease(unsafe { from_parts(domain, code, info) })
+    objc::api::autorelease_return(unsafe { from_parts(domain, code, info) })
 }
 
 unsafe extern "C" fn init_with_domain(

@@ -89,7 +89,7 @@ fn class(name: &std::ffi::CStr) -> &'static objc::class::Class {
 fn make(class_name: &std::ffi::CStr, ranges: Ranges) -> Id {
     let object = objc::object::create_instance(class(class_name), 0);
     put(object, ranges);
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 fn class_name_of(receiver: Id) -> &'static std::ffi::CStr {

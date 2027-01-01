@@ -138,7 +138,7 @@ unsafe fn c_string_in(receiver: Id, cf: u32) -> *const c_char {
         return std::ptr::null();
     };
     text.push(0);
-    let data = objc::arc::autorelease(corefoundation::collections::new_data(text) as Id);
+    let data = objc::api::autorelease_return(corefoundation::collections::new_data(text) as Id);
     // SAFETY: a data object this call made, alive until the pool drains.
     unsafe { api::CFDataGetBytePtr(data as CFTypeRef) }.cast()
 }
@@ -320,7 +320,7 @@ unsafe extern "C" fn replacing_occurrences(receiver: Id, _sel: Sel, target: Id, 
     // SAFETY: `NSString`s, or nil.
     let (haystack, needle, with) = unsafe { (bytes(receiver), bytes(target), bytes(with)) };
     if needle.is_empty() {
-        return objc::arc::autorelease(objc::arc::retain(receiver));
+        return objc::api::autorelease_return(objc::arc::retain(receiver));
     }
     let mut out = Vec::with_capacity(haystack.len());
     let mut rest = haystack.as_slice();
@@ -1486,7 +1486,7 @@ unsafe extern "C" fn capitalized(receiver: Id, _sel: Sel) -> Id {
         }
         inside = c.is_alphanumeric() || (inside && matches!(c, '\'' | '\u{2019}'));
     }
-    objc::arc::autorelease(from_str(&out))
+    objc::api::autorelease_return(from_str(&out))
 }
 
 unsafe extern "C" fn uppercase_with_locale(receiver: Id, _sel: Sel, locale: Id) -> Id {

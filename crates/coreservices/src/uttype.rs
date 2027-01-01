@@ -248,7 +248,7 @@ unsafe fn preferred_tag(receiver: Id, tag_class: &str) -> Id {
     // SAFETY: as the caller states.
     let identifier = unsafe { identifier_of(receiver) };
     crate::uti::tag_for(&identifier, tag_class).map_or(std::ptr::null_mut(), |tag| {
-        objc::arc::autorelease(foundation::string::from_str(&tag))
+        objc::api::autorelease_return(foundation::string::from_str(&tag))
     })
 }
 

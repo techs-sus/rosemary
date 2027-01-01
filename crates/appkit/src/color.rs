@@ -38,7 +38,7 @@ pub unsafe fn components(color: Id) -> (f64, f64, f64, f64) {
 /// A colour object holding these components, owned by nobody: the caller gets it
 /// back autoreleased, as every `+colorWith...` constructor's result is.
 fn make(red: f64, green: f64, blue: f64, alpha: f64) -> Id {
-    objc::arc::autorelease(allocate(red, green, blue, alpha))
+    objc::api::autorelease_return(allocate(red, green, blue, alpha))
 }
 
 /// A colour object with a reference this function keeps.

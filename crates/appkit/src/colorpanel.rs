@@ -615,7 +615,7 @@ unsafe extern "C" fn color(_receiver: Id, _sel: Sel) -> Id {
         alpha: 1.0,
     });
     let (r, g, b) = color.rgb();
-    objc::arc::autorelease(objc::arc::retain(crate::color::rgba(r, g, b, color.alpha)))
+    objc::api::autorelease_return(objc::arc::retain(crate::color::rgba(r, g, b, color.alpha)))
 }
 
 /// `-setColor:`, which tells the panel's listeners as a change by the user does.

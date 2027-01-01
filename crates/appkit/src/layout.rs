@@ -941,7 +941,7 @@ unsafe extern "C" fn constraint_with_item(
     c.multiplier = multiplier;
     c.constant = constant;
     c.priority = REQUIRED;
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 /// A new constraint, autoreleased, for another module of this crate.
@@ -1013,7 +1013,7 @@ unsafe extern "C" fn view_constraints(receiver: Id, _sel: Sel) -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 /// Views owed an `-updateConstraints`, each retained.
@@ -1184,7 +1184,7 @@ unsafe extern "C" fn view_anchor(receiver: Id, sel: Sel) -> Id {
     let anchor = unsafe { &mut *(object as *mut Anchor) };
     anchor.item = receiver;
     anchor.attribute = attribute;
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 unsafe extern "C" fn anchor_item(receiver: Id, _sel: Sel) -> Id {

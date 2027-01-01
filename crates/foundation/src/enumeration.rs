@@ -85,12 +85,12 @@ type RangeStop = unsafe extern "C" fn(Id, crate::geometry::NSRange, *mut u8);
 
 fn autoreleased_array(values: &[CFTypeRef]) -> Id {
     let array = collections::new_array(values, Policy::from_type_callbacks(), false);
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 fn autoreleased_set(values: &[CFTypeRef]) -> Id {
     let set = collections::new_set(values, Policy::from_type_callbacks());
-    objc::arc::autorelease(set as Id)
+    objc::api::autorelease_return(set as Id)
 }
 
 // NSArray

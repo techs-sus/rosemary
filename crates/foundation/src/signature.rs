@@ -153,7 +153,7 @@ fn new_signature(encoding: &[u8]) -> Id {
     let signature = unsafe { corefoundation::base::allocate::<Signature>(signature_class()) };
     // SAFETY: a fresh instance whose payload is ours to initialize.
     unsafe { (*signature).parsed = Box::into_raw(Box::new(parsed)) };
-    objc::arc::autorelease(signature as Id)
+    objc::api::autorelease_return(signature as Id)
 }
 
 fn parsed(receiver: Id) -> &'static Parsed {

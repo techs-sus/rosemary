@@ -837,7 +837,7 @@ fn wrap_command_buffer(receiver: Id, host: HostId) -> Id {
             progress: Arc::new(crate::completion::CallbackProgress::new()),
         },
     );
-    objc::arc::autorelease(guest)
+    objc::api::autorelease_return(guest)
 }
 unsafe extern "C" fn buffer_device(receiver: Id, _sel: Sel) -> Id {
     unsafe { object::body::<NativeBuffer>(receiver) }.device

@@ -52,7 +52,7 @@ pub fn indexes(path: Id) -> &'static [usize] {
 pub fn from_indexes(indexes: &[usize]) -> Id {
     let path = objc::object::create_instance(class(), 0);
     store(path, indexes);
-    objc::arc::autorelease(path)
+    objc::api::autorelease_return(path)
 }
 
 fn is_index_path(object: Id) -> bool {
@@ -194,7 +194,7 @@ unsafe extern "C" fn description(receiver: Id, _sel: Sel) -> Id {
         "<NSIndexPath: {receiver:p}> {{length = {}, path = {path}}}",
         all.len()
     );
-    objc::arc::autorelease(crate::string::from_str(&text))
+    objc::api::autorelease_return(crate::string::from_str(&text))
 }
 
 pub(crate) fn install() {

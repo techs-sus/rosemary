@@ -239,7 +239,7 @@ unsafe extern "C" fn status_item_with_length(_receiver: Id, _sel: Sel, length: C
         .unwrap_or_else(|e| e.into_inner())
         .push(object as usize);
     lay_out();
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 /// `-removeStatusItem:`: off the bar and out of the notification area.

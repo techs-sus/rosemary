@@ -85,7 +85,7 @@ impl Weak {
         let object = objc::arc::load_weak_retained(&mut *self.0);
         match object.is_null() {
             true => object,
-            false => objc::arc::autorelease(object),
+            false => objc::api::autorelease_return(object),
         }
     }
 }
@@ -312,7 +312,7 @@ pub(crate) fn script_message(manager: usize, name: &str, body: Id) -> Id {
 }
 
 fn autoreleased<T>(class: &'static Class, contents: T) -> Id {
-    objc::arc::autorelease(boxed::make(class, contents))
+    objc::api::autorelease_return(boxed::make(class, contents))
 }
 
 /// A frame whose document is at `url`.
@@ -791,7 +791,7 @@ unsafe extern "C" fn create(gtk: Ptr, action: Ptr, data: Ptr) -> Ptr {
     if engine::responds(view.ui, SELECTOR) {
         // SAFETY: the action is live for the signal's duration.
         let action = unsafe { navigation_action(engine, gtk, action, true) };
-        let features = objc::arc::autorelease(objc::object::create_instance(
+        let features = objc::api::autorelease_return(objc::object::create_instance(
             objc::class::lookup(c"WKWindowFeatures").expect("registered during bootstrap"),
             0,
         ));
@@ -874,7 +874,7 @@ unsafe fn apply_user_agent(engine: &Engine, gtk: Ptr, configuration: Id, agent: 
 /// `-customUserAgent`: nil until one is set, as Apple's.
 unsafe extern "C" fn custom_user_agent(receiver: Id, _sel: Sel) -> Id {
     match with_object(receiver, |v| v.custom_user_agent.clone()).flatten() {
-        Some(agent) => objc::arc::autorelease(foundation::string::from_str(&agent)),
+        Some(agent) => objc::api::autorelease_return(foundation::string::from_str(&agent)),
         None => std::ptr::null_mut(),
     }
 }
@@ -1752,7 +1752,7 @@ unsafe extern "C" fn url(receiver: Id, _sel: Sel) -> Id {
     if text.is_empty() {
         return std::ptr::null_mut();
     }
-    objc::arc::autorelease(corefoundation::url::new(&guest_url(&text)) as Id)
+    objc::api::autorelease_return(corefoundation::url::new(&guest_url(&text)) as Id)
 }
 
 /// A JavaScript value as the Objective-C object WebKit bridges it to.
@@ -1786,7 +1786,7 @@ pub(crate) unsafe fn bridge(api: &gtk::Api, value: Ptr) -> Id {
             return engine::string(&owned);
         }
         let data =
-            objc::arc::autorelease(corefoundation::collections::new_data(owned.into_bytes()) as Id);
+            objc::api::autorelease_return(corefoundation::collections::new_data(owned.into_bytes()) as Id);
         let class = objc::class::lookup(c"NSJSONSerialization").expect("registered by Foundation");
         send!(objc::class::ptr(class) as Id, "JSONObjectWithData:options:error:",
             data => Id, 0usize => usize, std::ptr::null_mut::<Id>() => *mut Id; Id)

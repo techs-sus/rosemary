@@ -639,7 +639,7 @@ unsafe extern "C" fn default_pixel_format(_receiver: Id, _sel: Sel) -> Id {
             DEFAULT.as_ptr(),
         )
     };
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 /// `-[NSOpenGLView setPixelFormat:]`.

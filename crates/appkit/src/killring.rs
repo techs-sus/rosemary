@@ -48,7 +48,7 @@ unsafe extern "C" fn append(text: Id) {
 
 extern "C" fn yank() -> Id {
     let text = ring().text.clone();
-    objc::arc::autorelease(foundation::string::from_str(&text))
+    objc::api::autorelease_return(foundation::string::from_str(&text))
 }
 
 /// A yank ends the run of deletions.

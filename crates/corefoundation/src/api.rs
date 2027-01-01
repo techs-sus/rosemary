@@ -277,7 +277,7 @@ pub unsafe extern "C" fn CFAutorelease(object: CFTypeRef) -> CFTypeRef {
     if unsafe { forwarded(c"CFAutorelease", object) } {
         return object;
     }
-    objc::arc::autorelease(object as Id) as CFTypeRef
+    objc::api::autorelease_return(object as Id) as CFTypeRef
 }
 
 /// `CFTypeRef CFMakeCollectable(CFTypeRef cf)`.

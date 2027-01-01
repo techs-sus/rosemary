@@ -443,7 +443,7 @@ pub fn unarchive(bytes: &[u8], allowed: &[String]) -> Result<Id, String> {
         ));
     }
     let object = decoder.decode(root, 0)?;
-    Ok(objc::arc::autorelease(objc::arc::retain(object as Id)))
+    Ok(objc::api::autorelease_return(objc::arc::retain(object as Id)))
 }
 
 /// Report `why` through `error`, as the `...error:` methods do, and answer nil.
@@ -471,7 +471,7 @@ unsafe extern "C" fn archived_data(
     error: *mut Id,
 ) -> Id {
     match archive(root) {
-        Ok(bytes) => objc::arc::autorelease(collections::new_data(bytes) as Id),
+        Ok(bytes) => objc::api::autorelease_return(collections::new_data(bytes) as Id),
         // SAFETY: the guest's `NSError **`.
         Err(why) => unsafe { fail(error, CODER_INVALID_VALUE_ERROR, &why) },
     }

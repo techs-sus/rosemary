@@ -352,7 +352,7 @@ unsafe extern "C" fn init_with_attributed_string(receiver: Id, _sel: Sel, value:
 unsafe extern "C" fn attributed_string_with_string(receiver: Id, _sel: Sel, value: Id) -> Id {
     let class = unsafe { objc::class::from_ptr(receiver.cast()) }.unwrap_or(class());
     let units = unsafe { string_units(value) };
-    objc::arc::autorelease(crate::boxed::make(
+    objc::api::autorelease_return(crate::boxed::make(
         class,
         plain_contents(&units, std::ptr::null_mut()),
     ))
@@ -360,7 +360,7 @@ unsafe extern "C" fn attributed_string_with_string(receiver: Id, _sel: Sel, valu
 
 unsafe extern "C" fn string(receiver: Id, _sel: Sel) -> Id {
     let (units, _) = unsafe { snapshot(receiver) };
-    objc::arc::autorelease(corefoundation::string::from_utf16(&units) as Id)
+    objc::api::autorelease_return(corefoundation::string::from_utf16(&units) as Id)
 }
 
 unsafe extern "C" fn length(receiver: Id, _sel: Sel) -> usize {
@@ -392,7 +392,7 @@ unsafe extern "C" fn attributed_substring(receiver: Id, _sel: Sel, range: NSRang
     let state = lock(&contents);
     let units = state.units();
     let slice = checked_range(range, units.len());
-    objc::arc::autorelease(crate::boxed::make(
+    objc::api::autorelease_return(crate::boxed::make(
         class(),
         new_contents(&units[slice], state.slice_runs(range)),
     ))
@@ -443,7 +443,7 @@ unsafe fn query(
         // SAFETY: a caller-provided optional NSRange output.
         unsafe { *out = range };
     }
-    objc::arc::autorelease(objc::arc::retain(value))
+    objc::api::autorelease_return(objc::arc::retain(value))
 }
 
 unsafe extern "C" fn attributes_at_index(
@@ -759,7 +759,7 @@ unsafe extern "C" fn proxy_copy_with_zone(receiver: Id, sel: Sel, _zone: *mut c_
 
 pub(crate) fn make(text: &str) -> Id {
     let units: Vec<_> = text.encode_utf16().collect();
-    objc::arc::autorelease(crate::boxed::make(
+    objc::api::autorelease_return(crate::boxed::make(
         class(),
         plain_contents(&units, std::ptr::null_mut()),
     ))

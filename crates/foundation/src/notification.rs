@@ -163,7 +163,7 @@ fn new(name: &str, object: Id, user_info: Id) -> Id {
 
 /// Build a notification, autoreleased, as every method that hands one out does.
 pub fn make(name: &str, object: Id, user_info: Id) -> Id {
-    objc::arc::autorelease(new(name, object, user_info))
+    objc::api::autorelease_return(new(name, object, user_info))
 }
 
 /// Send a notification with `send`, and let go of it at once. `object` may be

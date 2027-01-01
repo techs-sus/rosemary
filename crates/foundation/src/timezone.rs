@@ -187,7 +187,7 @@ unsafe extern "C" fn seconds_from_gmt(receiver: Id, _sel: Sel) -> isize {
 
 fn abbreviation_at(receiver: Id, unix: i64) -> Id {
     let kind = zone_of(receiver).at(unix);
-    objc::arc::autorelease(crate::string::from_str(&kind.abbreviation))
+    objc::api::autorelease_return(crate::string::from_str(&kind.abbreviation))
 }
 
 unsafe extern "C" fn abbreviation_for_date(receiver: Id, _sel: Sel, date: Id) -> Id {

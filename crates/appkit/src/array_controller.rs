@@ -424,7 +424,7 @@ mod tests {
     use super::*;
 
     fn string(text: &str) -> Id {
-        objc::arc::autorelease(foundation::string::from_str(text))
+        objc::api::autorelease_return(foundation::string::from_str(text))
     }
 
     fn controller_of(content: &[Id]) -> Id {

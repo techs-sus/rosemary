@@ -491,7 +491,7 @@ unsafe extern "C" fn value_for_key(receiver: Id, _sel: Sel, key: Id) -> Id {
 
     let Some(ivar) = ivar_for(class, key) else {
         // Autoreleased: the answer may be the key itself.
-        let key = objc::arc::autorelease(crate::string::from_str(key));
+        let key = objc::api::autorelease_return(crate::string::from_str(key));
         // SAFETY: `id (id, SEL, NSString *)`.
         return unsafe {
             let f: unsafe extern "C" fn(Id, Sel, Id) -> Id =

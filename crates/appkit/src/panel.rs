@@ -151,7 +151,7 @@ unsafe extern "C" fn panel(class: Id, _sel: Sel) -> Id {
     };
     let object = objc::object::create_instance(class, 0);
     with(object, |panel| *panel = Panel::new(object));
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 unsafe extern "C" fn dealloc(receiver: Id, sel: Sel) {
@@ -274,7 +274,7 @@ unsafe extern "C" fn urls(receiver: Id, sel: Sel) -> Id {
     let items: Vec<Id> = chosen
         .iter()
         .map(|path| match names {
-            true => objc::arc::autorelease(foundation::string::from_str(path)),
+            true => objc::api::autorelease_return(foundation::string::from_str(path)),
             false => file_url(path),
         })
         .collect();
@@ -293,7 +293,7 @@ unsafe extern "C" fn url(receiver: Id, sel: Sel) -> Id {
     // SAFETY: a selector the runtime owns.
     let name = unsafe { std::ffi::CStr::from_ptr(sel) }.to_bytes() == b"filename";
     match with(receiver, |panel| panel.chosen.first().cloned()) {
-        Some(path) if name => objc::arc::autorelease(foundation::string::from_str(&path)),
+        Some(path) if name => objc::api::autorelease_return(foundation::string::from_str(&path)),
         Some(path) => file_url(&path),
         None => std::ptr::null_mut(),
     }
@@ -315,8 +315,8 @@ unsafe extern "C" fn set_name(receiver: Id, _sel: Sel, name: Id) {
 
 unsafe extern "C" fn name_field(receiver: Id, _sel: Sel) -> Id {
     match with(receiver, |panel| panel.name.clone()) {
-        Some(name) => objc::arc::autorelease(foundation::string::from_str(&name)),
-        None => objc::arc::autorelease(foundation::string::from_str("")),
+        Some(name) => objc::api::autorelease_return(foundation::string::from_str(&name)),
+        None => objc::api::autorelease_return(foundation::string::from_str("")),
     }
 }
 
@@ -620,8 +620,8 @@ mod tests {
         // SAFETY: `+openPanel` is `id (id, SEL)`.
         let panel = unsafe { panel(class, objc::sel::get("openPanel")) };
         let entries = [
-            objc::arc::autorelease(foundation::string::from_str("png")),
-            objc::arc::autorelease(foundation::string::from_str("public.jpeg")),
+            objc::api::autorelease_return(foundation::string::from_str("png")),
+            objc::api::autorelease_return(foundation::string::from_str("public.jpeg")),
         ];
         // SAFETY: an `NSArray` of `NSString`s.
         unsafe {

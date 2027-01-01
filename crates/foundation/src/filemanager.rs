@@ -98,7 +98,7 @@ pub(crate) unsafe fn report(
     let made = crate::error::create("NSCocoaErrorDomain", code, &description, &entries);
     objc::arc::release(path_value);
     // SAFETY: writable, the caller's obligation.
-    unsafe { *slot = objc::arc::autorelease(made) };
+    unsafe { *slot = objc::api::autorelease_return(made) };
     0
 }
 
@@ -1415,7 +1415,7 @@ unsafe extern "C" fn enumerator_at_path(_receiver: Id, _sel: Sel, path: Id) -> I
     let walk = (unsafe { path_of(path) })
         .and_then(|p| DirectoryWalk::new(&p))
         .unwrap_or_else(DirectoryWalk::empty);
-    objc::arc::autorelease(crate::boxed::make(directory_enumerator_class(), walk))
+    objc::api::autorelease_return(crate::boxed::make(directory_enumerator_class(), walk))
 }
 
 /// `-enumeratorAtURL:includingPropertiesForKeys:options:errorHandler:`: the
@@ -1451,7 +1451,7 @@ unsafe extern "C" fn enumerator_at_url(
         skips_hidden: options & enumeration::SKIPS_HIDDEN_FILES != 0,
         urls: Some(guest),
     };
-    objc::arc::autorelease(crate::boxed::make(directory_enumerator_class(), walk))
+    objc::api::autorelease_return(crate::boxed::make(directory_enumerator_class(), walk))
 }
 
 /// What a walk hands out for `relative`: the path itself, or a URL under the
@@ -1473,7 +1473,7 @@ unsafe extern "C" fn directory_next_object(receiver: Id, _sel: Sel) -> Id {
         return std::ptr::null_mut();
     };
     match walk.next() {
-        Some(relative) => objc::arc::autorelease(walk_item(walk, &relative)),
+        Some(relative) => objc::api::autorelease_return(walk_item(walk, &relative)),
         None => std::ptr::null_mut(),
     }
 }

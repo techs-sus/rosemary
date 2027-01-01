@@ -253,7 +253,7 @@ pub(super) unsafe extern "C" fn new_vertex_descriptor(_class: Id, _sel: Sel) -> 
 }
 
 fn autoreleased_vertex_descriptor(class: &std::ffi::CStr) -> Id {
-    objc::arc::autorelease(vertex_descriptor_with(
+    objc::api::autorelease_return(vertex_descriptor_with(
         class,
         [VertexLayout::default(); VERTEX_SLOTS],
         [VertexAttribute::default(); VERTEX_SLOTS],

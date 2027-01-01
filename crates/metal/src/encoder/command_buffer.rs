@@ -52,7 +52,7 @@ pub(super) unsafe extern "C" fn new_command_buffer(receiver: Id, _sel: Sel) -> I
     let retained_room = RETAINED_LAST.load(std::sync::atomic::Ordering::Relaxed);
     // `-commandBuffer` owns nothing it hands back: Metal vends an autoreleased
     // command buffer, and a guest which keeps one retains it itself.
-    objc::arc::autorelease(object::make(
+    objc::api::autorelease_return(object::make(
         c"RosemaryMTLCommandBuffer",
         CommandBuffer {
             gpu,

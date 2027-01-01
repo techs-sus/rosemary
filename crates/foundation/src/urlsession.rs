@@ -118,7 +118,7 @@ fn autoreleased_request(url: Id, timeout: f64) -> Id {
         true => timeout,
         false => DEFAULT_TIMEOUT_SECONDS,
     };
-    objc::arc::autorelease(make(request_class(), Request::new(text, timeout)))
+    objc::api::autorelease_return(make(request_class(), Request::new(text, timeout)))
 }
 
 /// `-initWithURL:cachePolicy:timeoutInterval:`, for a request a guest
@@ -156,7 +156,7 @@ unsafe extern "C" fn init_request(receiver: Id, sel: Sel) -> Id {
 /// A new autoreleased request for `url`, for a framework handing a guest the
 /// request something else is making.
 pub fn request_for(url: &str) -> Id {
-    objc::arc::autorelease(make(
+    objc::api::autorelease_return(make(
         request_class(),
         Request::new(url.to_string(), DEFAULT_TIMEOUT_SECONDS),
     ))
@@ -186,7 +186,7 @@ pub unsafe fn request_parts(request: Id) -> Option<RequestParts> {
 /// A new autoreleased `NSHTTPURLResponse`, for a framework whose own loader
 /// received it.
 pub fn http_response(url: &str, status: u16, headers: Vec<(String, String)>) -> Id {
-    objc::arc::autorelease(make(
+    objc::api::autorelease_return(make(
         response_class(),
         Response {
             url: url.to_string(),
@@ -682,7 +682,7 @@ fn objects(result: Result<(Response, Vec<u8>), String>) -> (Id, Id, Id) {
             let data = corefoundation::collections::new_data(bytes);
             // SAFETY: two fresh objects, handed on autoreleased as Apple's are.
             let data = unsafe { corefoundation::api::CFAutorelease(data) as Id };
-            let response = objc::arc::autorelease(make(response_class(), response));
+            let response = objc::api::autorelease_return(make(response_class(), response));
             (data, response, std::ptr::null_mut())
         }
         Err(message) => (
@@ -823,7 +823,7 @@ unsafe extern "C" fn resume(receiver: Id, _sel: Sel) {
                     .map_or(0, |t| t.response.load(std::sync::atomic::Ordering::Acquire));
                 let (url, error) = match &result {
                     Ok(path) => (
-                        objc::arc::autorelease(corefoundation::url::new_file_url(path, false) as Id),
+                        objc::api::autorelease_return(corefoundation::url::new_file_url(path, false) as Id),
                         std::ptr::null_mut(),
                     ),
                     Err(message) => (
@@ -1043,7 +1043,7 @@ fn configuration_of<'a>(receiver: Id) -> Option<&'a mut Configuration> {
 
 /// The configuration a session made without one has.
 fn default_configuration() -> Id {
-    objc::arc::autorelease(make(configuration_class(), Configuration::new()))
+    objc::api::autorelease_return(make(configuration_class(), Configuration::new()))
 }
 
 /// `+defaultSessionConfiguration`, and `+ephemeralSessionConfiguration`.
@@ -1279,7 +1279,7 @@ unsafe extern "C" fn task_current_request(receiver: Id, _sel: Sel) -> Id {
     let Some(task) = (unsafe { contents::<Task>(receiver, task_class()) }) else {
         return std::ptr::null_mut();
     };
-    objc::arc::autorelease(make(immutable_request_class(), task.request.clone()))
+    objc::api::autorelease_return(make(immutable_request_class(), task.request.clone()))
 }
 
 unsafe extern "C" fn task_response(receiver: Id, _sel: Sel) -> Id {
@@ -1352,7 +1352,7 @@ fn new_session(configuration: Id, delegate: Id) -> Id {
         true => 0,
         false => send_copy(configuration) as usize,
     };
-    objc::arc::autorelease(make(
+    objc::api::autorelease_return(make(
         session_class(),
         Session {
             delegate: objc::arc::retain(delegate) as usize,
@@ -1375,7 +1375,7 @@ unsafe extern "C" fn session_configuration(receiver: Id, _sel: Sel) -> Id {
         0 => default_configuration(),
         kept => kept as Id,
     };
-    objc::arc::autorelease(send_copy(configuration))
+    objc::api::autorelease_return(send_copy(configuration))
 }
 
 unsafe extern "C" fn session_delegate(receiver: Id, _sel: Sel) -> Id {
@@ -1490,7 +1490,7 @@ fn data_task(session: Id, request: Request, completion: Id) -> Id {
         started: false,
         canceled: false,
     };
-    objc::arc::autorelease(make(task_class(), task))
+    objc::api::autorelease_return(make(task_class(), task))
 }
 
 unsafe extern "C" fn download_task_with_request(receiver: Id, _sel: Sel, request: Id) -> Id {
@@ -1514,7 +1514,7 @@ fn download_task(receiver: Id, request: Id, completion: Id) -> Id {
     let Some(session) = (unsafe { contents::<Session>(receiver, session_class()) }) else {
         return std::ptr::null_mut();
     };
-    objc::arc::autorelease(make(
+    objc::api::autorelease_return(make(
         download_task_class(),
         Task {
             request: prepared(receiver, request.clone()),

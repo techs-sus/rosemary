@@ -41,7 +41,7 @@ fn describe(name: Id) -> Id {
         }
         out.extend(c.to_lowercase());
     }
-    objc::arc::autorelease(foundation::string::from_str(&out))
+    objc::api::autorelease_return(foundation::string::from_str(&out))
 }
 
 /// `NSString *NSAccessibilityActionDescription(NSString *action)`.
@@ -325,7 +325,7 @@ unsafe extern "C" fn element_with_role(
             objc::msg_send!(element, objc::sel::get(selector), value => Id; ());
         }
         keep_frame(element, &FRAME, frame);
-        objc::arc::autorelease(element)
+        objc::api::autorelease_return(element)
     }
 }
 

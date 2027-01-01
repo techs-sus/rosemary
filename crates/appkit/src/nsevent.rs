@@ -310,7 +310,7 @@ pub fn make(fields: Fields) -> Id {
         (*event).tracking_area = fields.tracking_area;
         (*event).text = std::ptr::null_mut();
     }
-    objc::arc::autorelease(event as Id)
+    objc::api::autorelease_return(event as Id)
 }
 
 /// `-dealloc`: the strings are the event's own.
@@ -702,7 +702,7 @@ unsafe extern "C" fn characters_by_applying_modifiers(
     // SAFETY: null or a live object this runtime allocated.
     match unsafe { event_of(receiver) } {
         Some(event) if matches!(event.kind, kind::KEY_DOWN | kind::KEY_UP) => {
-            objc::arc::autorelease(foundation::string::from_str(&typed_characters(
+            objc::api::autorelease_return(foundation::string::from_str(&typed_characters(
                 event.key_code,
                 modifiers,
             )))
@@ -717,7 +717,7 @@ unsafe extern "C" fn event_with_cg_event(_class: Id, _sel: Sel, cg: *const c_voi
         return std::ptr::null_mut();
     };
     let characters = match kind {
-        10 | 11 => objc::arc::autorelease(foundation::string::from_str(&typed_characters(
+        10 | 11 => objc::api::autorelease_return(foundation::string::from_str(&typed_characters(
             key_code, flags,
         ))),
         _ => std::ptr::null_mut(),

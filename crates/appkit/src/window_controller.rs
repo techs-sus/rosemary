@@ -102,7 +102,7 @@ unsafe extern "C" fn nib_name(receiver: Id, _sel: Sel) -> Id {
     let stem = std::path::Path::new(&path)
         .file_stem()
         .map_or(String::new(), |s| s.to_string_lossy().into_owned());
-    objc::arc::autorelease(foundation::string::from_str(&stem))
+    objc::api::autorelease_return(foundation::string::from_str(&stem))
 }
 
 unsafe extern "C" fn nib_path(receiver: Id, _sel: Sel) -> Id {
@@ -112,7 +112,7 @@ unsafe extern "C" fn nib_path(receiver: Id, _sel: Sel) -> Id {
     }
     match nib_file(receiver).and_then(|found| prefix::ns::to_guest(&found)) {
         Some(found) => {
-            objc::arc::autorelease(foundation::string::from_str(&found.to_string_lossy()))
+            objc::api::autorelease_return(foundation::string::from_str(&found.to_string_lossy()))
         }
         None => std::ptr::null_mut(),
     }
@@ -236,7 +236,7 @@ fn apply_frame_autosave_name(window: Id, name: Id) {
 unsafe extern "C" fn frame_autosave_name(receiver: Id, _sel: Sel) -> Id {
     let name = objc::arc::associated(receiver, key_of(&FRAME_AUTOSAVE_NAME));
     if name.is_null() {
-        objc::arc::autorelease(foundation::string::from_str(""))
+        objc::api::autorelease_return(foundation::string::from_str(""))
     } else {
         name
     }

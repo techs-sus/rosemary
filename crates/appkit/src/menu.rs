@@ -529,7 +529,7 @@ unsafe extern "C" fn user_key_equivalent(receiver: Id, _sel: Sel) -> Id {
     let key = user_key_equivalent_of(receiver)
         .map(|(_, key)| key)
         .unwrap_or_default();
-    objc::arc::autorelease(foundation::string::from_str(&key))
+    objc::api::autorelease_return(foundation::string::from_str(&key))
 }
 
 /// `-userKeyEquivalentModifierMask`, the modifiers of that shortcut.
@@ -614,7 +614,7 @@ unsafe extern "C" fn separator_item(_class: Id, _sel: Sel) -> Id {
     let class = objc::class::lookup(c"NSMenuItem").expect("declared before its methods");
     let object = objc::object::create_instance(class, 0);
     item_of(object).separator = 1;
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 /// `+[NSMenuItem sectionHeaderWithTitle:]`: a title over the items below it,
@@ -627,7 +627,7 @@ unsafe extern "C" fn section_header(class: Id, _sel: Sel, title: Id) -> Id {
         objc::msg_send!(item, objc::sel::get("setTitle:"), title => Id; ());
         objc::msg_send!(item, objc::sel::get("setEnabled:"), 0u8 => u8; ());
         crate::props::set_integer_of(item, SECTION_HEADER, 1);
-        objc::arc::autorelease(item)
+        objc::api::autorelease_return(item)
     }
 }
 
@@ -1822,7 +1822,7 @@ mod tests {
             let event = crate::nsevent::make(crate::nsevent::Fields {
                 kind: crate::nsevent::kind::KEY_DOWN,
                 modifiers,
-                characters: objc::arc::autorelease(foundation::string::from_str(characters)),
+                characters: objc::api::autorelease_return(foundation::string::from_str(characters)),
                 ..crate::nsevent::Fields::default()
             });
             // SAFETY: `-performKeyEquivalent:` is `BOOL (id, SEL, NSEvent *)`.
@@ -1904,7 +1904,7 @@ mod tests {
             let event = crate::nsevent::make(crate::nsevent::Fields {
                 kind: crate::nsevent::kind::KEY_DOWN,
                 modifiers: crate::keymap::flags::COMMAND,
-                characters: objc::arc::autorelease(foundation::string::from_str("v")),
+                characters: objc::api::autorelease_return(foundation::string::from_str("v")),
                 ..crate::nsevent::Fields::default()
             });
             // SAFETY: `-performKeyEquivalent:` is `BOOL (id, SEL, NSEvent *)`.

@@ -285,7 +285,7 @@ pub(crate) unsafe extern "C" fn next_drawable(receiver: Id, _sel: Sel) -> Id {
     // before it is retained. The cache's own reference is not the caller's
     // to spend.
     objc::arc::retain(receiver);
-    let drawable = objc::arc::autorelease(objc::arc::retain(drawable as Id));
+    let drawable = objc::api::autorelease_return(objc::arc::retain(drawable as Id));
     drop(cache);
     returned.release();
     drawable

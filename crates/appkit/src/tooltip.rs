@@ -279,7 +279,7 @@ fn window() -> (Id, Id) {
 
 /// Show the receiver's text below the pointer.
 unsafe extern "C" fn show(receiver: Id, _sel: Sel) {
-    let view = objc::arc::autorelease(objc::arc::load_weak_retained(&mut tip_of(receiver).view));
+    let view = objc::api::autorelease_return(objc::arc::load_weak_retained(&mut tip_of(receiver).view));
     if CURRENT.get() != receiver || view.is_null() {
         return;
     }

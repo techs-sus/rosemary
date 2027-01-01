@@ -518,7 +518,7 @@ pub(crate) unsafe extern "C" fn constraints_with_visual_format(
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 #[cfg(test)]

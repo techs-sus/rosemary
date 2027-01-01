@@ -605,7 +605,7 @@ fn g(value: f64) -> String {
 }
 
 fn autoreleased_string(text: &str) -> objc::object::Id {
-    objc::arc::autorelease(foundation::string::from_str(text))
+    objc::api::autorelease_return(foundation::string::from_str(text))
 }
 
 /// The numbers in an `NSString`, in order, as Foundation's parsers scan them:

@@ -1133,7 +1133,7 @@ unsafe extern "C" fn titlebar_accessories(receiver: Id, _sel: Sel) -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 /// Whether `object` is an `NSPanel`.
@@ -2676,7 +2676,7 @@ unsafe extern "C" fn title(receiver: Id, _sel: Sel) -> Id {
         true => c"".to_owned(),
         false => sdl3::video::window_title(sdl),
     };
-    objc::arc::autorelease(foundation::string::from_cstr(&title))
+    objc::api::autorelease_return(foundation::string::from_cstr(&title))
 }
 
 /// `-setRepresentedURL:`. AppKit shows the file's proxy icon in the title bar;
@@ -2720,7 +2720,7 @@ unsafe extern "C" fn set_frame_autosave_name(receiver: Id, _sel: Sel, name: Id) 
 /// `-frameAutosaveName`: the empty string for a window that has none.
 unsafe extern "C" fn frame_autosave_name(receiver: Id, _sel: Sel) -> Id {
     match window_of(receiver).autosave_name {
-        name if name.is_null() => objc::arc::autorelease(foundation::string::from_str("")),
+        name if name.is_null() => objc::api::autorelease_return(foundation::string::from_str("")),
         name => name,
     }
 }
@@ -2767,7 +2767,7 @@ unsafe extern "C" fn represented_filename(receiver: Id, _sel: Sel) -> Id {
     let path = unsafe { corefoundation::url::as_url(url as corefoundation::base::CFTypeRef) }
         .and_then(|url| url.file_path())
         .unwrap_or_default();
-    objc::arc::autorelease(foundation::string::from_str(&path))
+    objc::api::autorelease_return(foundation::string::from_str(&path))
 }
 
 /// `-setTitleWithRepresentedFilename:`: the represented filename, and the
@@ -4471,7 +4471,7 @@ unsafe extern "C" fn standard_button_for_style(
     const BUTTON_SIZE: CGFloat = 14.0;
     match which {
         window_button::CLOSE | window_button::MINIATURIZE | window_button::ZOOM => {
-            objc::arc::autorelease(new_window_button(NSRect {
+            objc::api::autorelease_return(new_window_button(NSRect {
                 origin: NSPoint::default(),
                 size: NSSize {
                     width: BUTTON_SIZE,
@@ -4805,7 +4805,7 @@ unsafe extern "C" fn effective_appearance(receiver: Id, sel: Sel) -> Id {
 /// `-stringWithSavedFrame`: the frame and its screen's visible frame, as
 /// AppKit spells them: eight numbers, each followed by a space.
 unsafe extern "C" fn string_with_saved_frame(receiver: Id, _sel: Sel) -> Id {
-    objc::arc::autorelease(foundation::string::from_str(&saved_frame_string(receiver)))
+    objc::api::autorelease_return(foundation::string::from_str(&saved_frame_string(receiver)))
 }
 
 fn saved_frame_string(receiver: Id) -> String {

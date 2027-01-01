@@ -41,7 +41,7 @@ unsafe extern "C" fn devices_with_media_type(_class: Id, _sel: Sel, _media_type:
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 /// `+[AVCaptureDevice defaultDeviceWithMediaType:]`: nil, for the same reason.

@@ -938,7 +938,7 @@ unsafe fn contents_of(receiver: Id, argument: Id, want_array: bool, url: bool, i
     } else if owned.is_null() {
         owned
     } else {
-        objc::arc::autorelease(owned)
+        objc::api::autorelease_return(owned)
     }
 }
 
@@ -1950,7 +1950,7 @@ unsafe extern "C" fn key_enumerator(receiver: Id, sel: Sel) -> Id {
     let enumerator = unsafe { new_array_enumerator(keys, false) };
     let enumerator = objc::arc::retain(enumerator);
     objc::arc::pool_pop(pool);
-    objc::arc::autorelease(enumerator)
+    objc::api::autorelease_return(enumerator)
 }
 
 /// `-objectEnumerator` of a dictionary: the values.
@@ -1962,7 +1962,7 @@ unsafe extern "C" fn dictionary_object_enumerator(receiver: Id, sel: Sel) -> Id 
     let enumerator = unsafe { new_array_enumerator(values, false) };
     let enumerator = objc::arc::retain(enumerator);
     objc::arc::pool_pop(pool);
-    objc::arc::autorelease(enumerator)
+    objc::api::autorelease_return(enumerator)
 }
 
 /// `-allKeys`, which is an `NSArray` of the keys in insertion order.
@@ -3038,7 +3038,7 @@ unsafe extern "C" fn set_object_enumerator(receiver: Id, _sel: Sel) -> Id {
     let enumerator = unsafe { new_array_enumerator(members, false) };
     let enumerator = objc::arc::retain(enumerator);
     objc::arc::pool_pop(pool);
-    objc::arc::autorelease(enumerator)
+    objc::api::autorelease_return(enumerator)
 }
 
 /// `-member:`: the member equal to `object`, or nil.

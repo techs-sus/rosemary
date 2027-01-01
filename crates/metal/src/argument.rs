@@ -127,7 +127,7 @@ pub(super) fn install() {
 }
 
 unsafe extern "C" fn descriptor(_: Id, _: Sel) -> Id {
-    objc::arc::autorelease(object::make(DESCRIPTOR, Descriptor::default()))
+    objc::api::autorelease_return(object::make(DESCRIPTOR, Descriptor::default()))
 }
 
 unsafe extern "C" fn init(id: Id, _: Sel) -> Id {

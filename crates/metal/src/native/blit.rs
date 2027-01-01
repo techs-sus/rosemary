@@ -40,7 +40,7 @@ pub(super) unsafe extern "C" fn new_blit_encoder(receiver: Id, _sel: Sel) -> Id 
             command: receiver,
         },
     );
-    objc::arc::autorelease(guest)
+    objc::api::autorelease_return(guest)
 }
 
 unsafe extern "C" fn device(receiver: Id, _sel: Sel) -> Id {

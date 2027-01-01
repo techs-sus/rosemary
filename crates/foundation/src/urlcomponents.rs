@@ -199,7 +199,7 @@ unsafe extern "C" fn query_item_with(_class: Id, _sel: Sel, name: Id, value: Id)
     let text =
         |string| unsafe { String::from_utf8_lossy(&crate::string::bytes(string)).into_owned() };
     let value = (!value.is_null()).then(|| text(value));
-    objc::arc::autorelease(new_query_item(text(name), value))
+    objc::api::autorelease_return(new_query_item(text(name), value))
 }
 
 unsafe extern "C" fn query_item_name(receiver: Id, _sel: Sel) -> Id {

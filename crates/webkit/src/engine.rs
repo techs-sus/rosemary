@@ -625,7 +625,7 @@ pub fn responds(object: Id, selector: &str) -> bool {
 
 /// An autoreleased string.
 pub fn string(text: &str) -> Id {
-    objc::arc::autorelease(foundation::string::from_str(text))
+    objc::api::autorelease_return(foundation::string::from_str(text))
 }
 
 /// A string object's text, or empty for nil.

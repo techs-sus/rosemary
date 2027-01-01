@@ -117,7 +117,7 @@ unsafe extern "C" fn label(receiver: Id, _sel: Sel, at: isize) -> Id {
         .ok()
         .and_then(|at| control.segments.get(at))
     {
-        Some(segment) => objc::arc::autorelease(foundation::string::from_str(&segment.label)),
+        Some(segment) => objc::api::autorelease_return(foundation::string::from_str(&segment.label)),
         None => std::ptr::null_mut(),
     }
 }

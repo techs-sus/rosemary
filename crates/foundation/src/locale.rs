@@ -251,7 +251,7 @@ unsafe extern "C" fn locale_with_identifier(_class: Id, _sel: Sel, identifier: I
     if identifier.is_null() {
         return std::ptr::null_mut();
     }
-    objc::arc::autorelease(new_named(identifier))
+    objc::api::autorelease_return(new_named(identifier))
 }
 
 /// `+localeIdentifierFromComponents:`: `language-Script_REGION_VARIANT`, then
@@ -280,7 +280,7 @@ unsafe extern "C" fn identifier_from_components(_class: Id, _sel: Sel, component
             identifier.push_str(&part);
         }
     }
-    objc::arc::autorelease(crate::string::from_str(&identifier))
+    objc::api::autorelease_return(crate::string::from_str(&identifier))
 }
 
 /// `text` with its parts in the case each is written in, joined by
@@ -313,14 +313,14 @@ unsafe extern "C" fn canonical_language_identifier(_class: Id, _sel: Sel, text: 
     // SAFETY: an `NSString`, or nil.
     let text = unsafe { crate::string::bytes(text) };
     let canonical = canonical(&String::from_utf8_lossy(&text), '-');
-    objc::arc::autorelease(crate::string::from_str(&canonical))
+    objc::api::autorelease_return(crate::string::from_str(&canonical))
 }
 
 unsafe extern "C" fn canonical_locale_identifier(_class: Id, _sel: Sel, text: Id) -> Id {
     // SAFETY: an `NSString`, or nil.
     let text = unsafe { crate::string::bytes(text) };
     let canonical = canonical(&String::from_utf8_lossy(&text), '_');
-    objc::arc::autorelease(crate::string::from_str(&canonical))
+    objc::api::autorelease_return(crate::string::from_str(&canonical))
 }
 
 /// `-initWithLocaleIdentifier:`.

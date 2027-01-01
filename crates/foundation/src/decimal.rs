@@ -694,7 +694,7 @@ pub fn make(value: Decimal) -> Id {
 }
 
 fn autoreleased(value: Decimal) -> Id {
-    objc::arc::autorelease(make(value))
+    objc::api::autorelease_return(make(value))
 }
 
 /// `+notANumber`, one object for the process.
@@ -930,7 +930,7 @@ unsafe extern "C" fn description_with_locale(receiver: Id, _sel: Sel, locale: Id
     // SAFETY: a number.
     let value = unsafe { value_of(receiver) }.unwrap_or_else(Decimal::nan);
     let text = crate::string::from_str(&value.to_string_with(&separator_of(locale)));
-    objc::arc::autorelease(text)
+    objc::api::autorelease_return(text)
 }
 
 unsafe extern "C" fn description(receiver: Id, sel: Sel) -> Id {
@@ -1211,7 +1211,7 @@ unsafe extern "C" fn handler_with(
     divide_by_zero: u8,
 ) -> Id {
     let behavior = behavior_from(mode, scale, exactness, overflow, underflow, divide_by_zero);
-    objc::arc::autorelease(new_handler(behavior))
+    objc::api::autorelease_return(new_handler(behavior))
 }
 
 #[allow(clippy::too_many_arguments)]

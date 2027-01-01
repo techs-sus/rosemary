@@ -611,7 +611,7 @@ pub(super) unsafe extern "C" fn new_render_encoder(receiver: Id, _sel: Sel, desc
             height: extent.1,
         },
     );
-    objc::arc::autorelease(guest)
+    objc::api::autorelease_return(guest)
 }
 
 unsafe extern "C" fn encoder_device(receiver: Id, _sel: Sel) -> Id {

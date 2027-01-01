@@ -2239,7 +2239,7 @@ fn new_object(class: Id) -> Id {
 unsafe extern "C" fn animation(class: Id, _sel: Sel) -> Id {
     let object = new_object(class);
     with_spec(object, |_| ());
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 /// `+animationWithKeyPath:`.
@@ -2248,7 +2248,7 @@ unsafe extern "C" fn animation_with_key_path(class: Id, _sel: Sel, key_path: Id)
     // SAFETY: an `NSString`, or nil.
     let key_path = unsafe { text(key_path) };
     with_spec(object, |spec| spec.key_path = key_path);
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 unsafe extern "C" fn animation_init(receiver: Id, _sel: Sel) -> Id {
@@ -2615,7 +2615,7 @@ fn new_timing(class: Id, points: [f64; 4]) -> Id {
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(HashMap::new)
         .insert(object as usize, points);
-    objc::arc::autorelease(object)
+    objc::api::autorelease_return(object)
 }
 
 /// `+functionWithName:`, nil for a name Core Animation does not define.

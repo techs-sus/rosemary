@@ -667,7 +667,7 @@ fn array_of(objects: impl Iterator<Item = Id>) -> Id {
     for object in objects {
         objc::arc::release(object as Id);
     }
-    objc::arc::autorelease(array as Id)
+    objc::api::autorelease_return(array as Id)
 }
 
 // Instance methods.
@@ -797,7 +797,7 @@ unsafe extern "C" fn name(receiver: Id, _sel: Sel) -> Id {
         return std::ptr::null_mut();
     };
     let name = objc::arc::retain(*lock(&thread.name) as Id);
-    objc::arc::autorelease(name)
+    objc::api::autorelease_return(name)
 }
 
 /// `-setName:`, which names the OS thread too when the receiver is the
@@ -914,7 +914,7 @@ unsafe extern "C" fn description(receiver: Id, _sel: Sel) -> Id {
         }
         None => (0, "(null)".to_string()),
     };
-    objc::arc::autorelease(crate::string::from_str(&format!(
+    objc::api::autorelease_return(crate::string::from_str(&format!(
         "<{class}: {receiver:p}>{{number = {number}, name = {name}}}"
     )))
 }

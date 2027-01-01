@@ -486,7 +486,7 @@ unsafe extern "C" fn launched_task(_class: Id, _sel: Sel, path: Id, list: Id) ->
         set_arguments(task, objc::sel::get("setArguments:"), list);
         launch_task(task, objc::sel::get("launch"));
     }
-    objc::arc::autorelease(task)
+    objc::api::autorelease_return(task)
 }
 
 pub(crate) fn install() {

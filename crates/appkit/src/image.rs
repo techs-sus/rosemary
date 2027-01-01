@@ -697,7 +697,7 @@ unsafe extern "C" fn image_for_resource(bundle: Id, _sel: Sel, name: Id) -> Id {
     {
         mark_template_by_name(image, &name);
     }
-    objc::arc::autorelease(image)
+    objc::api::autorelease_return(image)
 }
 
 /// `-addRepresentation:`, and the list it appends to.
@@ -743,7 +743,7 @@ unsafe extern "C" fn representations(receiver: Id, _sel: Sel) -> Id {
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
     );
-    objc::arc::autorelease(none as Id)
+    objc::api::autorelease_return(none as Id)
 }
 
 /// `-bestRepresentationForRect:context:hints:`: the smallest representation
@@ -821,7 +821,7 @@ unsafe extern "C" fn image_with_size(
         state.handler = objc::block::copy(handler);
         state.handler_flipped = usize::from(flipped != 0);
     }
-    objc::arc::autorelease(image)
+    objc::api::autorelease_return(image)
 }
 
 /// Run an image's drawing handler into a fresh bitmap.
@@ -1685,7 +1685,7 @@ pub mod bitmap {
             if made.is_null() {
                 objc::arc::release(rep);
             }
-            objc::arc::autorelease(made)
+            objc::api::autorelease_return(made)
         }
     }
 
@@ -1931,7 +1931,7 @@ pub mod bitmap {
             if !rep.is_null() {
                 set_rep_size(rep, objc::sel::get("setSize:"), size);
             }
-            objc::arc::autorelease(rep)
+            objc::api::autorelease_return(rep)
         }
     }
 

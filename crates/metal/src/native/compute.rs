@@ -417,7 +417,7 @@ unsafe extern "C" fn library_function_names(receiver: Id, _sel: Sel) -> Id {
     for name in strings {
         objc::arc::release(name as Id);
     }
-    objc::arc::autorelease(result as Id)
+    objc::api::autorelease_return(result as Id)
 }
 
 unsafe extern "C" fn library_device(receiver: Id, _sel: Sel) -> Id {
@@ -548,7 +548,7 @@ pub(super) unsafe extern "C" fn new_compute_encoder(receiver: Id, _sel: Sel) -> 
             command: receiver,
         },
     );
-    objc::arc::autorelease(guest)
+    objc::api::autorelease_return(guest)
 }
 
 unsafe extern "C" fn encoder_device(receiver: Id, _sel: Sel) -> Id {

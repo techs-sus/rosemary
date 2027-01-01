@@ -189,7 +189,7 @@ fn make_custom(members: Members) -> Id {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(object as usize, members);
-    objc::arc::autorelease(object as Id)
+    objc::api::autorelease_return(object as Id)
 }
 
 unsafe extern "C" fn with_characters_in_string(_class: Id, _sel: Sel, text: Id) -> Id {

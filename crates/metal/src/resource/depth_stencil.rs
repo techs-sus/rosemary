@@ -78,7 +78,7 @@ pub(super) unsafe extern "C" fn face_stencil(receiver: Id, sel: Sel) -> Id {
         b"backFaceStencil" => descriptor.back,
         _ => unreachable!("only registered stencil getters reach this method"),
     };
-    objc::arc::autorelease(object::make(c"MTLStencilDescriptor", state))
+    objc::api::autorelease_return(object::make(c"MTLStencilDescriptor", state))
 }
 
 pub(super) unsafe extern "C" fn stencil_descriptor_init(receiver: Id, _sel: Sel) -> Id {

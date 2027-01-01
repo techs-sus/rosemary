@@ -89,7 +89,7 @@ unsafe extern "C" fn data_from(
         // SAFETY: the caller's out-parameter.
         unsafe {
             *description = match data.is_null() {
-                true => objc::arc::autorelease(crate::string::from_str(
+                true => objc::api::autorelease_return(crate::string::from_str(
                     "the object is not a property list",
                 )),
                 false => std::ptr::null_mut(),
@@ -114,7 +114,7 @@ unsafe extern "C" fn list_from(
         // SAFETY: the caller's out-parameter.
         unsafe {
             *description = match list.is_null() {
-                true => objc::arc::autorelease(crate::string::from_str(
+                true => objc::api::autorelease_return(crate::string::from_str(
                     "the data is not a property list",
                 )),
                 false => std::ptr::null_mut(),

@@ -107,7 +107,7 @@ pub(crate) fn array(objects: &[Id]) -> Id {
         .iter()
         .map(|o| *o as corefoundation::base::CFTypeRef)
         .collect();
-    objc::arc::autorelease(corefoundation::collections::new_array(
+    objc::api::autorelease_return(corefoundation::collections::new_array(
         &values,
         corefoundation::callbacks::Policy::from_type_callbacks(),
         false,
@@ -214,7 +214,7 @@ unsafe extern "C" fn attributes_init(receiver: Id, _sel: Sel) -> Id {
 unsafe extern "C" fn attributes_for_item(class: Id, _sel: Sel, path: Id) -> Id {
     let made = send_id(send_id(class, "alloc"), "init");
     attributes(made).index_path = send_id(path, "copy");
-    objc::arc::autorelease(made)
+    objc::api::autorelease_return(made)
 }
 
 unsafe extern "C" fn attributes_dealloc(receiver: Id, _sel: Sel) {
@@ -894,7 +894,7 @@ unsafe extern "C" fn make_item(receiver: Id, _sel: Sel, identifier: Id, _path: I
         objc::sel::get("collectionView") as *const c_void,
         receiver,
     );
-    objc::arc::autorelease(item)
+    objc::api::autorelease_return(item)
 }
 
 unsafe extern "C" fn reload_data(receiver: Id, _sel: Sel) {

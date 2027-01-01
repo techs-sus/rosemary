@@ -114,7 +114,7 @@ fn traits_of(face: &crate::fonts::FaceInfo) -> usize {
 }
 
 fn font_of_face(face: &crate::fonts::FaceInfo, size: f64) -> Id {
-    let name = objc::arc::autorelease(foundation::string::from_str(&face.postscript));
+    let name = objc::api::autorelease_return(foundation::string::from_str(&face.postscript));
     // SAFETY: the constructor ignores its receiver and takes a string.
     unsafe { font_with_name(std::ptr::null_mut(), std::ptr::null_mut(), name, size) }
 }
@@ -600,7 +600,7 @@ unsafe extern "C" fn descriptor_adding(receiver: Id, _sel: Sel, attributes: Id) 
             attributes as *const _,
         )
     };
-    objc::arc::autorelease(made as Id)
+    objc::api::autorelease_return(made as Id)
 }
 
 /// `+[NSFont fontWithDescriptor:size:]`.
@@ -609,14 +609,14 @@ unsafe extern "C" fn font_with_descriptor(_class: Id, _sel: Sel, descriptor: Id,
     let made = unsafe {
         coretext::CTFontCreateWithFontDescriptor(descriptor as *const _, size, std::ptr::null())
     };
-    objc::arc::autorelease(made as Id)
+    objc::api::autorelease_return(made as Id)
 }
 
 /// `+[NSFontDescriptor fontDescriptorWithName:size:]`.
 unsafe extern "C" fn descriptor_with_name(_class: Id, _sel: Sel, name: Id, size: f64) -> Id {
     // SAFETY: a string, or nil.
     let made = unsafe { coretext::CTFontDescriptorCreateWithNameAndSize(name as *const _, size) };
-    objc::arc::autorelease(made as Id)
+    objc::api::autorelease_return(made as Id)
 }
 
 /// `-[NSFontDescriptor fontDescriptorWithSymbolicTraits:]`: the member of the
@@ -633,14 +633,14 @@ unsafe extern "C" fn descriptor_with_traits(receiver: Id, _sel: Sel, traits: u32
         objc::arc::release(font as Id);
         made
     };
-    objc::arc::autorelease(made as Id)
+    objc::api::autorelease_return(made as Id)
 }
 
 /// `+[NSFontDescriptor fontDescriptorWithFontAttributes:]`.
 unsafe extern "C" fn descriptor_with_attributes(_class: Id, _sel: Sel, attributes: Id) -> Id {
     // SAFETY: an attribute dictionary.
     let made = unsafe { coretext::CTFontDescriptorCreateWithAttributes(attributes as *const _) };
-    objc::arc::autorelease(made as Id)
+    objc::api::autorelease_return(made as Id)
 }
 
 pub(crate) fn install() {
